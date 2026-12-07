@@ -1,3 +1,4 @@
+import { recipeSteps } from "./math.mjs";
 import { InputError } from "./methods-model.mjs";
 
 function timestamp(value) {
@@ -14,7 +15,7 @@ function timestamp(value) {
 export function validateStepTimings(input, stepCount) {
   if (input === undefined) return [];
   if (!Array.isArray(input) || input.length > stepCount)
-    throw new InputError("Stage times must match the recorded method.");
+    throw new InputError("Stage times must match the recorded recipe steps.");
   return input.map((row) => {
     if (!row || typeof row !== "object" || Array.isArray(row))
       throw new InputError("Enter a valid stage timing.");
@@ -28,7 +29,7 @@ export function validateStepTimings(input, stepCount) {
 // A method's rest begins when its action finishes, never when the page opens.
 // Deadlines are wall-clock values so reloads and suspended tabs do not reset them.
 export function restDeadline(session, index) {
-  const step = session.recipe.method?.steps[index], completedAt = session.stepTimings?.[index]?.completedAt;
+  const step = recipeSteps(session.recipe)[index], completedAt = session.stepTimings?.[index]?.completedAt;
   if (!step || !completedAt || !step.restMinutes) return null;
   return new Date(Date.parse(completedAt) + step.restMinutes * 60000).toISOString();
 }

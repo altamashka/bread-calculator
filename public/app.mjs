@@ -9,6 +9,8 @@ import {
   fromQuery,
   toQuery,
   schemaRecipe,
+  setPrefermentedFlour,
+  recipeSteps,
 } from "./math.mjs";
 import { methodSnapshot, duration } from "./methods-model.mjs";
 import {
@@ -36,6 +38,14 @@ let recipe = defaults(),
   busy = false,
   mealie = false,
   syncState = null;
+const levainFields = {
+  levainStarterParts: "starterParts",
+  levainFlourParts: "flourParts",
+  levainWaterParts: "waterParts",
+  levainSeedHydration: "seedHydration",
+  levainLeadHours: "restMinutes",
+  levainNotes: "notes",
+};
 const initialQuery = new URLSearchParams(location.search),
   requestedId = initialQuery.get("recipeId"),
   formulaLink = [...initialQuery.keys()].some(
@@ -123,6 +133,7 @@ for (const [key, label] of Object.entries(ingredients)) {
   row.className = "ingredient";
   const lab = document.createElement("label");
   lab.htmlFor = key;
+  if (key === "leaven") lab.id = "leavenLabel";
   lab.textContent = key === "leaven" ? "Starter / leaven" : label;
   row.append(lab);
   for (const [suffix, unit] of [
@@ -160,7 +171,7 @@ for (const [key, label] of Object.entries(ingredients)) {
   });
 }
 function methodOptions(select, selected) {
-  select.replaceChildren(new Option("No method — ingredients only", ""));
+  select.replaceChildren(new Option("No saved method", ""));
   for (const r of methods) select.add(new Option(r.method.name, r.id));
   if (selected) {
     const latest = methods.find((r) => r.id === selected.id);
@@ -175,17 +186,112 @@ function methodOptions(select, selected) {
   }
 }
 
-function showMethod() {
-  methodOptions($("methodSelect"), recipe.method);
-  methodPreview($("methodPreview"), recipe.method);
-  $("methodInfo").textContent = recipe.method
-    ? `${recipe.method.steps.length} steps · ${duration(recipe.method.steps.reduce((n, s) => n + s.restMinutes, 0))} planned rest. This recipe keeps the selected method version.`
+function previewRecipeSteps(preview, method) {
+  const steps = recipeSteps({ ...recipe, method });
+  methodPreview(preview, steps.length ? { steps } : null);
+  return steps;
+}
+function renderMethodPreview() {
+  const steps = previewRecipeSteps($("methodPreview"), recipe.method);
+  $("methodInfo").textContent = steps.length
+    ? `${steps.length} ${steps.length === 1 ? "step" : "steps"}${recipe.levain ? " including the levain build" : ` · ${duration(steps.reduce((n, step) => n + step.restMinutes, 0))} planned rest`}.`
     : "No steps selected. Choose a method or create one on the Methods page.";
+}
+
+function planLevainTime() {
+  const output = $("levainBuildAt"), input = $("levainUseAt");
+  output.textContent = "";
+  if (!input.value || !valid || !recipe.levain) return;
+  if (!recipe.levain.restMinutes) {
+    output.textContent = "Enter a planned lead time to see when to build.";
+    return;
+  }
+  const useAt = new Date(input.value);
+  if (useAt.getTime() - useAt.getTimezoneOffset() * 60000 !== input.valueAsNumber) {
+    output.textContent = "Choose a time that exists in your local time zone.";
+    return;
+  }
+  const buildAt = new Date(useAt.getTime() - recipe.levain.restMinutes * 60000);
+  output.textContent = `Build on ${buildAt.toLocaleString("en-GB", {
+    weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
+  })}.`;
+}
+
+function renderLevain(build) {
+  $("levainWeights").hidden = !build;
+  $("levainSummary").textContent = build ? ` · ${build.ratio} · ${g(build.grams)}` : "";
+  if (build) {
+    $("buildSeed").textContent = g(build.seed);
+    $("buildFlour").textContent = g(build.flour);
+    $("buildWater").textContent = g(build.water);
+    $("buildYield").textContent = `${g(build.grams)} · ${fmt(build.hydration)}% hydration`;
+    recipe.starterHydration = build.hydration;
+    $("starterHydration").value = Number(build.hydration.toFixed(3));
+  }
+  planLevainTime();
+}
+
+function fillLevain() {
+  const levain = recipe.levain;
+  $("buildLevain").checked = !!levain;
+  $("levainFields").hidden = !levain;
+  $("leavenLabel").textContent = levain ? "Ripe levain" : "Starter / leaven";
+  $("leaven").setAttribute("aria-label", levain ? "Ripe levain percent of added flour" : "Sourdough starter / leaven percent");
+  $("leavenGrams").setAttribute("aria-label", levain ? "Ripe levain grams" : "Sourdough starter / leaven grams");
+  $("starterHydration").disabled = !!levain;
+  $("starterHydrationLabel").textContent = levain ? "Ripe levain hydration (%)" : "Starter hydration (%)";
+  $("starterHydrationHint").textContent = levain
+    ? "Calculated from the build ratio and seed starter hydration."
+    : "100% means equal flour and water weights. At 50%, flour weighs twice as much as water.";
+  for (const [id, key] of Object.entries(levainFields))
+    $(id).value = key === "restMinutes" ? (levain?.restMinutes || 0) / 60 || "" : levain?.[key] ?? "";
+}
+
+$("buildLevain").addEventListener("change", () => {
+  if ($("buildLevain").checked) {
+    const seedHydration = Number.isFinite(recipe.starterHydration) ? recipe.starterHydration : 100;
+    recipe.levain = { starterParts: 1, flourParts: 5, waterParts: seedHydration / 20, seedHydration, restMinutes: 0, notes: "" };
+  } else {
+    delete recipe.levain;
+    $("levainUseAt").value = "";
+  }
+  fillLevain();
+  status("");
+  render();
+});
+for (const [id, key] of Object.entries(levainFields))
+  $(id).addEventListener("input", () => {
+    const field = $(id);
+    recipe.levain[key] = key === "notes" ? field.value
+      : key === "restMinutes" ? (field.value === "" && !field.validity.badInput ? 0 : Math.round(field.valueAsNumber * 60))
+      : field.valueAsNumber;
+    status("");
+    render();
+  });
+$("levainUseAt").addEventListener("input", planLevainTime);
+
+function renderFormula(c) {
+  $("waterTotalPercent").textContent = `${fmt(c.hydration)}%`;
+  $("saltTotalGrams").textContent = g(c.grams.salt);
+  $("prefermented").textContent = `${g(c.starterFlour)} · ${fmt(c.prefermented)}%`;
+  $("starterSplit").textContent = `${g(recipe.flour)} flour and ${g(c.grams.water)} water go into the mix, plus ${g(c.starterFlour)} flour and ${g(c.starterWater)} water in the starter or levain.`;
+  const rows = Object.entries(c.grams).filter(([key, weight]) => !["water", "salt", "leaven"].includes(key) && weight > 0);
+  $("totalFormulaExtras").replaceChildren(...rows.map(([key, weight]) => {
+    const row = document.createElement("tr"), name = document.createElement("th");
+    name.scope = "row";
+    name.textContent = ingredients[key];
+    row.append(name);
+    row.insertCell().textContent = g(weight);
+    row.insertCell().textContent = `${fmt(100 * weight / c.totalFlour)}%`;
+    return row;
+  }));
 }
 function fill() {
   for (const key of Object.keys(defaults()))
     if ($(key)) $(key).value = recipe[key];
-  showMethod();
+  methodOptions($("methodSelect"), recipe.method);
+  fillLevain();
+  $("levainDetails").open ||= !!recipe.levain;
   $("extraDetails").open = Object.keys(ingredients).some(
     (k) => !["water", "salt", "leaven"].includes(k) && recipe[k] > 0,
   );
@@ -200,10 +306,12 @@ function render(active) {
       if (active !== `${k}Grams`) $(`${k}Grams`).value = Number(v.toFixed(3));
       $(k).closest(".ingredient").dataset.used = String(v > 0);
     }
+    renderLevain(c.levain);
+    renderFormula(c);
+    renderMethodPreview();
     $("printNotes").textContent = recipe.notes;
     for (const k of [
       "hydration",
-      "prefermented",
       "saltTotal",
       "liquidHydration",
     ])
@@ -212,8 +320,6 @@ function render(active) {
       $(k).textContent = g(c[k]) + (k === "portion" ? " each" : "");
     $("mobileHydration").textContent = fmt(c.hydration) + "%";
     $("mobileDough").textContent = g(c.dough);
-    $("starterSplit").textContent =
-      `Starter: ${g(c.starterFlour)} flour + ${g(c.starterWater)} water.`;
     $("blend").textContent =
       `Added flour: ${g((recipe.flour * (100 - recipe.wholeWheat - recipe.rye)) / 100)} white · ${g((recipe.flour * recipe.wholeWheat) / 100)} whole wheat · ${g((recipe.flour * recipe.rye) / 100)} rye.`;
     $("flourSummary").textContent = $("blend").textContent;
@@ -236,14 +342,18 @@ function render(active) {
       "totalFlour",
       "totalWater",
       "portion",
-      "prefermented",
       "saltTotal",
       "liquidHydration",
       "mobileHydration",
       "mobileDough",
+      "prefermented",
+      "waterTotalPercent",
+      "saltTotalGrams",
     ])
       $(k).textContent = "—";
     $("starterSplit").textContent = "";
+    $("totalFormulaExtras").replaceChildren();
+    renderLevain(null);
     $("blend").textContent = "";
     $("flourSummary").textContent = "";
   }
@@ -297,7 +407,7 @@ async function refresh() {
 async function refreshMethods() {
   methods = await api("/api/methods");
   methods.sort((a, b) => a.method.name.localeCompare(b.method.name));
-  showMethod();
+  methodOptions($("methodSelect"), recipe.method);
 }
 async function refreshBlends(selected = "") {
   blends = await api("/api/blends");
@@ -340,7 +450,7 @@ action("saveBlend", () => saveBlend(false));
 action("updateBlend", () => saveBlend(true));
 function chooseMethodForMealie() {
   methodOptions($("exportMethod"), recipe.method);
-  methodPreview($("exportPreview"), recipe.method);
+  previewRecipeSteps($("exportPreview"), recipe.method);
   $("methodDialog").returnValue = "cancel";
   $("methodDialog").showModal();
   return new Promise((resolve) => {
@@ -351,7 +461,8 @@ function chooseMethodForMealie() {
         const selected = methods.find((r) => r.id === $("exportMethod").value);
         if (selected) recipe.method = methodSnapshot(selected);
         else if (!$("exportMethod").value) recipe.method = null;
-        showMethod();
+        methodOptions($("methodSelect"), recipe.method);
+        renderMethodPreview();
         resolve(true);
       },
       { once: true },
@@ -360,7 +471,7 @@ function chooseMethodForMealie() {
 }
 $("exportMethod").addEventListener("change", () => {
   const selected = methods.find((r) => r.id === $("exportMethod").value);
-  methodPreview(
+  previewRecipeSteps(
     $("exportPreview"),
     selected
       ? methodSnapshot(selected)
@@ -421,6 +532,7 @@ for (const id of ["startBake", "quickBake"])
   });
 action("reset", () => {
   if (!guard(dirty)) return;
+  $("levainUseAt").value = "";
   recipe = { ...defaults(), name: "New bread recipe" };
   draftBaseline = structuredClone(recipe);
   savedId = null;
@@ -451,6 +563,7 @@ $("saved").addEventListener("change", () => {
     $("saved").value = savedId ?? "";
     return;
   }
+  $("levainUseAt").value = "";
   recipe = validate(r.recipe);
   savedId = id;
   $("saveMealie").checked = r.mealieEnabled ?? !!r.mealieExportedAt;
@@ -465,13 +578,17 @@ $("methodSelect").addEventListener("change", () => {
     : $("methodSelect").value === "snapshot"
       ? recipe.method
       : null;
-  showMethod();
   render();
 });
 action("scale", () => {
   recipe = scale(recipe, $("target").valueAsNumber);
   fill();
   status("Batch scaled. Save to keep the new quantities.");
+});
+action("setPrefermented", () => {
+  recipe = setPrefermentedFlour(recipe, $("targetPrefermented").valueAsNumber);
+  fill();
+  status("Levain adjusted. Total flour, water and dough weight are unchanged.");
 });
 action("setHydration", () => {
   const c = calculate(recipe),
@@ -618,7 +735,7 @@ window.addEventListener("focus", () => {
 
 let printDetails = [];
 window.addEventListener("beforeprint", () => {
-  printDetails = [...document.querySelectorAll(".recipe details")].map((d) => [
+  printDetails = [...document.querySelectorAll(".recipe details, #totalFormula")].map((d) => [
     d,
     d.open,
   ]);

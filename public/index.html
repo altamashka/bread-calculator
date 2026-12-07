@@ -50,8 +50,7 @@
               </button>
             </div>
             <p class="hint">
-              Percentages below use this flour weight. Edit either % or grams;
-              the other updates.
+              Mix percentages use this flour weight. Edit either % or grams.
             </p>
           </div>
           <p id="flourSummary" class="flour-summary" aria-live="polite"></p>
@@ -86,14 +85,14 @@
             <button id="updateBlend" type="button">Update selected blend</button></div>
             <p class="hint">White flour is the remainder. Applying copies the percentages into this draft. Saving a blend does not save the recipe or change earlier recipes and bakes.</p>
             <label
-              >Starter hydration (%)<input
+              ><span id="starterHydrationLabel">Starter hydration (%)</span><input
                 id="starterHydration"
                 type="number"
                 min="0"
                 max="500"
                 step="any"
             /></label>
-            <p class="hint">
+            <p class="hint" id="starterHydrationHint">
               100% means equal flour and water weights; 50% means twice as much
               flour as water.
             </p>
@@ -103,6 +102,34 @@
             <span>Ingredient</span><span>% of flour</span><span>Weight</span>
           </div>
           <div id="ingredients"></div>
+          <details id="levainDetails">
+            <summary>Levain build <span id="levainSummary"></span></summary>
+            <label class="check"><input id="buildLevain" type="checkbox" /><span>Build a levain for this recipe</span></label>
+            <div id="levainFields" hidden>
+              <fieldset class="levain-ratio">
+                <legend>Build ratio by weight</legend>
+                <label>Seed starter<input id="levainStarterParts" type="number" min="0.001" max="100000" step="any" inputmode="decimal" /></label>
+                <label>Flour<input id="levainFlourParts" type="number" min="0.001" max="100000" step="any" inputmode="decimal" /></label>
+                <label>Water<input id="levainWaterParts" type="number" min="0" max="100000" step="any" inputmode="decimal" /></label>
+              </fieldset>
+              <div class="two">
+                <label>Seed starter hydration (%)<input id="levainSeedHydration" type="number" min="0" max="500" step="any" inputmode="decimal" /></label>
+                <label>Planned lead time (hours)<input id="levainLeadHours" type="number" min="0" max="168" step="any" inputmode="decimal" placeholder="Optional" /></label>
+              </div>
+              <dl class="levain-weights" id="levainWeights">
+                <div><dt>Ripe seed starter</dt><dd id="buildSeed"></dd></div>
+                <div><dt>Flour to feed</dt><dd id="buildFlour"></dd></div>
+                <div><dt>Water to feed</dt><dd id="buildWater"></dd></div>
+                <div><dt>Ripe levain for the dough</dt><dd id="buildYield"></dd></div>
+              </dl>
+              <label for="levainUseAt">When you plan to add the levain <span class="hint">(optional)</span></label>
+              <input id="levainUseAt" type="datetime-local" aria-describedby="levainUseHint" />
+              <p class="hint" id="levainUseHint">Use your device’s local time. Bread Bench subtracts your lead time to plan when to build. Check the levain for rise and aeration before using it.</p>
+              <output id="levainBuildAt" for="levainUseAt levainLeadHours"></output>
+              <label for="levainNotes">Levain flour or readiness notes</label>
+              <textarea id="levainNotes" rows="2" maxlength="1000"></textarea>
+            </div>
+          </details>
           <details id="extraDetails">
             <summary>Other ingredients <span id="extraCount"></span></summary>
             <p class="hint">
@@ -120,7 +147,7 @@
               >
             </div>
             <select id="methodSelect">
-              <option value="">No method — ingredients only</option>
+              <option value="">No saved method</option>
             </select>
             <p id="methodInfo" class="hint">
               Choose a saved method to include its steps.
@@ -144,7 +171,7 @@
               <span id="hydration">—</span><span>%</span>
             </div>
             <h2>Total water hydration</h2>
-            <p class="hint">Includes starter flour and water.</p>
+            <p class="hint">Includes the flour and water in the starter or levain.</p>
             <dl>
               <div>
                 <dt>Dough weight</dt>
@@ -162,34 +189,23 @@
               /><span>pieces</span><strong id="portion"></strong>
             </div>
             <p class="hint">These are dough weights before baking.</p>
-            <details>
-              <summary>Flour, water and salt totals</summary>
-              <dl>
-                <div>
-                  <dt>Flour including starter</dt>
-                  <dd id="totalFlour"></dd>
-                </div>
-                <div>
-                  <dt>Water including starter</dt>
-                  <dd id="totalWater"></dd>
-                </div>
-                <div>
-                  <dt>Prefermented flour</dt>
-                  <dd id="prefermented"></dd>
-                </div>
-                <div>
-                  <dt>Salt / total flour</dt>
-                  <dd id="saltTotal"></dd>
-                </div>
-                <div id="liquidRow" hidden>
-                  <dt>Hydration counting milk</dt>
-                  <dd id="liquidHydration"></dd>
-                </div>
-              </dl>
+            <details id="totalFormula">
+              <summary>Total formula including levain</summary>
+              <table class="formula-table">
+                <thead><tr><th scope="col">Ingredient</th><th scope="col">Weight</th><th scope="col">% of total flour</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">Flour</th><td id="totalFlour"></td><td>100%</td></tr>
+                  <tr><th scope="row">Water</th><td id="totalWater"></td><td id="waterTotalPercent"></td></tr>
+                  <tr><th scope="row">Salt</th><td id="saltTotalGrams"></td><td id="saltTotal"></td></tr>
+                </tbody>
+                <tbody id="totalFormulaExtras"></tbody>
+              </table>
               <p id="starterSplit" class="hint"></p>
+              <p class="hint">Prefermented flour <strong id="prefermented"></strong></p>
+              <p id="liquidRow" class="hint" hidden>Hydration counting milk <strong id="liquidHydration"></strong></p>
             </details>
             <details>
-              <summary>Scale batch or set hydration</summary>
+              <summary>Scale batch or set dough targets</summary>
               <label for="target">Total dough weight (g)</label>
               <div class="inline">
                 <input
@@ -210,6 +226,12 @@
                   placeholder="e.g. 75"
                 /><button id="setHydration">Set water</button>
               </div>
+              <label for="targetPrefermented">Prefermented flour (%)</label>
+              <div class="inline">
+                <input id="targetPrefermented" type="number" min="0" max="99.99" step="any"
+                  placeholder="e.g. 10" aria-describedby="prefermentedHint" /><button id="setPrefermented">Set levain</button>
+              </div>
+              <p class="hint" id="prefermentedHint">This adjusts how much flour and water go into the levain and the mix. Total flour, water and dough weight stay the same.</p>
             </details>
           </section>
           <section class="panel keep">

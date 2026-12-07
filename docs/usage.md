@@ -8,13 +8,23 @@ Edit grams or percentages directly; both remain visible. Percentages use flour a
 
 The default is 1,000 g added flour, 750 g water, 20 g salt and 200 g starter at 100% hydration: 1,970 g dough and 77.2727% total water hydration.
 
-Use **Flour blend and starter hydration** beside flour weight to set white, whole-wheat and rye percentages. White is the remainder. Save named blends for reuse across devices, then apply them explicitly. Updating a preset does not change existing recipes or bake snapshots. Starter hydration and flour composition are independent.
+Use **Flour blend and starter hydration** beside flour weight to set white, whole-wheat and rye percentages. White is the remainder. Save named blends for reuse across devices, then apply them explicitly. Updating a preset does not change existing recipes or bake snapshots. Starter hydration and flour composition are independent when you use a ready starter.
 
 Open saved recipes from the top list. **Save in Mealie too** adds a method confirmation dialog and creates or updates the linked Mealie recipe; leave it unchecked to save only here. A method is optional. **Duplicate** under the secondary controls creates a separately named recipe. On phones, the fixed action bar keeps Save and local/Mealie status visible. Sync status records the last successful export, not live edits in Mealie.
 
 **Plan your water temperature** estimates mixing water temperature from measured room, flour and starter temperatures and your mixing factor. Calibrate that factor from a completed mix. All temperatures use °C. The helper is separate from the formula and does not predict fermentation.
 
 Old BRDCLC links still work: `starter`, `poolish` and `leaven` become one starter with one hydration. Flour absorption and yeast substitutions are not inferred. See [calculation rules](research.md).
+
+## Plan the levain
+
+Open **Levain build** and select **Build a levain for this recipe**. The parts are ripe seed starter, fresh flour and water by weight. Use your own ratio and seed hydration. The build scales to the **Ripe levain** amount in the recipe. A 200 g levain at 1:5:5 uses about 18.2 g ripe starter, 90.9 g flour and 90.9 g water. The hydration of the ripe levain follows from the ratio and the seed hydration.
+
+Enter your planned lead time and, optionally, when the levain goes into the dough. For example, 10 hours before a 07:00 mix is 21:00 the evening before. Use the lead time that suits your recipe and conditions, and check the levain for rise and aeration. Flour choice and readiness notes can be saved with the build. The clock time is a one-off planning input.
+
+**Total formula including levain** shows all flour and water in the dough, along with baker’s percentages based on total flour. The flour blend still describes flour added in the mix. Under **Scale batch or set dough targets**, **Set levain** lets you enter a target percentage of prefermented flour. It reallocates flour and water between the mix and levain while keeping the total flour, total water, mix-in weights and dough weight.
+
+The saved build appears before any method steps in a new bake. **Finish building levain** records the finish time and anchors the planned levain check. You can move to other steps while the levain ripens. Downloaded recipes and optional Mealie exports include the build as the first instruction and weigh the ripe levain once in the dough ingredients.
 
 ## Build a method
 

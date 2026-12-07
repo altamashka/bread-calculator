@@ -1,6 +1,6 @@
 import { draftRecovery, readDraft } from "./drafts.mjs";
 import { bakeSessionKey, validateBakeSession } from "./bake-mode-model.mjs";
-import { validate, calculate, schemaRecipe } from "./math.mjs";
+import { validate, calculate, schemaRecipe, recipeSteps } from "./math.mjs";
 import { validateBake, compareMethods } from "./bakes-model.mjs";
 import { methodSnapshot, methodKey, duration } from "./methods-model.mjs";
 import {
@@ -53,9 +53,9 @@ const recovery = draftRecovery({
     if (!b || typeof b.observations !== "string" || typeof b.nextTime !== "string") throw Error("Invalid draft");
     const snapshot = b.recipe ? validate(b.recipe) : null;
     if ((b.stepTimings !== undefined && (!Array.isArray(b.stepTimings) ||
-        b.stepTimings.length > (snapshot?.method?.steps.length ?? 0))) ||
+        b.stepTimings.length > recipeSteps(snapshot).length)) ||
         !Array.isArray(b.stepResults) || !Array.isArray(b.ovenStages) || b.ovenStages.length > 12 ||
-        b.stepResults.length > (snapshot?.method?.steps.length ?? 0) ||
+        b.stepResults.length > recipeSteps(snapshot).length ||
         [...b.stepResults, ...b.ovenStages].some((row) => !row || typeof row !== "object" || Array.isArray(row))) throw Error("Invalid draft");
     const recoveredSession = value.sessionId ? sessions.find((r) => r.id === value.sessionId) : null;
     if (value.sessionId && (!recoveredSession || recoveredSession.resultId ||
@@ -113,7 +113,8 @@ function update() {
       list.append(li);
     }
     const preview = document.createElement("div");
-    methodPreview(preview, selectedMethod);
+    const steps = recipeSteps({ ...selectedRecipe, method: selectedMethod });
+    methodPreview(preview, steps.length ? { steps } : null);
     $("bakeSnapshot").append(heading, list, preview);
   }
 
@@ -141,7 +142,7 @@ function update() {
   $("liveTimingReview").hidden = !bakingSession || !!bakingSession.resultId || !timingReviewRequired;
   $("keepResultTimesLabel").hidden = !timingReviewRequired;
   $("copyLiveTimes").disabled = busy || !same(selectedMethod, bakingSession?.session.recipe.method);
-  $("liveTimingSummary").textContent = (bakingSession?.session.recipe.method?.steps ?? []).map((step, index) => {
+  $("liveTimingSummary").textContent = recipeSteps(bakingSession?.session.recipe).map((step, index) => {
     const timing = liveTimes[index];
     return `${index + 1}. ${step.title}: ${timing?.startedAt ? `started ${new Date(timing.startedAt).toLocaleString("en-GB")}` : "start not recorded"}; ${timing?.completedAt ? `finished ${new Date(timing.completedAt).toLocaleString("en-GB")}` : "finish not recorded"}.`;
   }).join("\n");
@@ -297,7 +298,7 @@ async function refreshSessions() {
     link.href = `/bake?sessionId=${encodeURIComponent(record.id)}`;
     link.textContent = `Resume ${session.recipe.name}`;
     const detail = document.createElement("span");
-    const viewedStep = session.recipe.method?.steps[session.stepIndex];
+    const viewedStep = recipeSteps(session.recipe)[session.stepIndex];
     const lastSaved = new Date(record.updatedAt);
     const savedLabel = Number.isNaN(lastSaved.getTime()) ? "" : ` · last saved ${lastSaved.toLocaleString("en-GB")}`;
     const timing = session.stepTimings?.[session.stepIndex];
@@ -520,6 +521,7 @@ $("csv").addEventListener("click", () => {
     "Actual steps JSON",
     "Step timestamps JSON",
     "Oven stages JSON",
+    "Levain build JSON",
   ];
   const data = filtered().map(({ bake: b }) => {
     const c = calculate(b.recipe);
@@ -548,6 +550,7 @@ $("csv").addEventListener("click", () => {
       JSON.stringify(b.stepResults),
       JSON.stringify(b.stepTimings ?? []),
       JSON.stringify(b.ovenStages),
+      b.recipe.levain ? JSON.stringify(b.recipe.levain) : "",
     ];
   });
   download(
@@ -708,11 +711,11 @@ function measurementCard(parent, title, row = {}, oven = false, timing = {}) {
 function renderMeasurements(b = { ovenStages: readRows("ovenStages") }) {
   $("stepResults").replaceChildren();
   $("ovenStages").replaceChildren();
-  const steps = selectedMethod?.steps ?? [];
+  const steps = recipeSteps(selectedRecipe && { ...selectedRecipe, method: selectedMethod });
   steps.forEach((s, i) =>
     measurementCard(
       $("stepResults"),
-      `${i + 1}. ${s.title} · planned rest: ${duration(s.restMinutes)}`,
+      `${i + 1}. ${s.title} · ${s.kind === "levain" ? "planned lead time" : "planned rest"}: ${duration(s.restMinutes)}`,
       b.stepResults?.[i],
       false, b.stepTimings?.[i],
     ),

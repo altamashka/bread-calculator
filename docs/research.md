@@ -24,7 +24,17 @@ Let F be added flour, p the starter percentage, h starter hydration as a ratio (
 
 Milk and dark chocolate are separate weighed additions. Both count towards dough mass and scale with the batch, but neither changes reported water or liquid hydration. Method portions and Mealie exports include both. Older recipes default to zero chocolate without rewriting stored snapshots.
 
-Milk counts fully in the separately labelled conventional liquid hydration. Eggs, butter and honey do not contribute to reported water hydration; this is not total chemical water content. Flour blends describe added flour only. Starter flour type is not inferred. There are no automatic absorption multipliers, universal hydration targets or yeast substitutions. Separate poolish/biga builds and their yeast are not modeled.
+Milk counts fully in the separately labelled conventional liquid hydration. Eggs, butter and honey do not contribute to reported water hydration; this is not total chemical water content. Flour blends describe added flour only. Record levain flour choice in the build notes. There are no automatic absorption multipliers, universal hydration targets or yeast substitutions. Separate poolish/biga builds and their yeast are not modeled.
+
+## Levain build and prefermented flour
+
+A saved build uses three parts by mass in seed, fresh flour and water order. Each part equals the ripe levain mass divided by the sum of those parts. Split the seed into flour and water using its own hydration. Add fresh flour and water to their respective seed contributions to get the ripe levain hydration. The dough formula then includes this ripe levain once.
+
+The lead time is chosen by the baker. Subtract it from the intended time the levain goes into the dough to plan a build, or add it to the recorded build finish to plan a check. Autolyse and other preparation can overlap the wait. The ratio and temperature do not drive a ripeness estimate.
+
+For a target prefermented flour percentage, allocate that share of total flour to the levain, derive its water from the levain hydration and subtract both from their respective totals to get the mix quantities. This preserves dough mass, hydration and the weights of other ingredients. The added-flour blend remains the same percentage mix.
+
+Breadcalc’s ratio of 20% ripe starter relative to fresh levain flour and equal flour and water weights is 1:5:5 in seed, flour, water order. For its 3,600 g batch, that is about 36 g ripe seed starter, 180 g fresh flour and 180 g fresh water. We also used The Perfect Loaf’s distinction between levain build, total formula and dough mix and King Arthur’s practice of giving both a lead time and readiness cues for a particular overnight levain. [Breadcalc Dough Calculator](https://docs.google.com/spreadsheets/d/1xGGlesIknh4VE1UL9jeBnUatF8gWRAlbvTgt-FbFx6c/edit#gid=1837644571) · [The Perfect Loaf’s baker’s percentages](https://www.theperfectloaf.com/reference/introduction-to-bakers-percentages/) · [King Arthur’s overnight spelt levain](https://www.kingarthurbaking.com/recipes/honey-spelt-sourdough-bread-recipe)
 
 ## Known examples
 
@@ -67,7 +77,7 @@ Fermentation sources: King Arthur's [bulk guide](https://www.kingarthurbaking.co
 **Breadcalc spreadsheet**, all four tabs and bounded calculation cells read on 2026-10-15: [source](https://docs.google.com/spreadsheets/d/1xGGlesIknh4VE1UL9jeBnUatF8gWRAlbvTgt-FbFx6c/edit#gid=1837644571). It was neither edited nor copied into the app.
 
 - Its dough percentages use total flour. A 3,600 g batch at 80% hydration and 2% salt has 1,978.02 g total flour; 396 g levain contains about 198 g flour, or 10% prefermented flour. Compare total hydration and prefermented flour, not raw starter percentages with different denominators.
-- Its discard/preferment builds suggest a future multi-build model, which must count seed flour, water and yeast once. The current combined starter cannot represent separate builds.
+- Its discard/preferment builds suggest a future multi-build model, which must count seed flour, water and yeast once. Bread Bench supports one levain build per recipe.
 - Its tracker informed optional observations and immutable methods. Example pH targets and timings are not app defaults. Its four-factor water-temperature example gives 30°C.
 
 Calculation sources: King Arthur's [hydration](https://www.kingarthurbaking.com/blog/2023/01/11/bread-hydration), [baker's math](https://www.kingarthurbaking.com/blog/2022/04/28/what-is-bakers-math-and-how-can-i-use-it-in-my-everyday-bread-baking) and [stiff starter](https://www.kingarthurbaking.com/blog/2015/10/13/artisan-sourdough-bread-tips-part-1) guides.

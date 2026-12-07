@@ -49,11 +49,16 @@ export function methodPreview(element, method) {
       time = document.createElement("span"),
       text = document.createElement("p");
     title.textContent = s.title;
-    time.textContent = `+${duration(elapsed)}${s.restMinutes ? ` · rest ${duration(s.restMinutes)}` : ""}`;
+    if (s.kind === "levain") {
+      time.textContent = s.restMinutes ? `Planned levain check after ${duration(s.restMinutes)}` : "";
+      time.hidden = !s.restMinutes;
+    } else {
+      time.textContent = `+${duration(elapsed)}${s.restMinutes ? ` · rest ${duration(s.restMinutes)}` : ""}`;
+      elapsed += s.restMinutes;
+    }
     text.textContent = s.instructions;
     li.append(title, time, text);
     list.append(li);
-    elapsed += s.restMinutes;
   }
   element.append(list);
 }

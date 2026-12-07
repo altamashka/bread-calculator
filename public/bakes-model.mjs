@@ -1,4 +1,4 @@
-import { validate, calculate } from "./math.mjs";
+import { validate, calculate, recipeSteps } from "./math.mjs";
 import { InputError, methodKey } from "./methods-model.mjs";
 import { validateStepTimings } from "./bake-timing-model.mjs";
 const fields = {
@@ -63,11 +63,12 @@ export function validateBake(input) {
       throw new InputError("Total proof time must be at most 10,080 minutes.");
     r.proofMinutes = total;
   }
-  r.stepTimings = validateStepTimings(input.stepTimings, r.recipe.method?.steps.length ?? 0);
+  const stepCount = recipeSteps(r.recipe).length;
+  r.stepTimings = validateStepTimings(input.stepTimings, stepCount);
   r.stepResults = validateRows(
     input.stepResults,
     "step",
-    r.recipe.method?.steps.length ?? 0,
+    stepCount,
   );
   r.ovenStages = validateRows(input.ovenStages, "oven", 12);
   return r;

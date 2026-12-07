@@ -1,11 +1,11 @@
-import { validate, weighedIngredients, ingredientPlan } from "./math.mjs";
+import { validate, weighedIngredients, ingredientPlan, recipeSteps } from "./math.mjs";
 import { validateStepTimings } from "./bake-timing-model.mjs";
 export const bakeSessionKey = (id) => `bread-bake:${id}`;
 export function newBakeSession(record, capturedAt = new Date().toISOString()) {
   return validateBakeSession({
     recipeId: record.id, recipe: record.recipe, capturedAt,
     weighed: [], completedSteps: [], index: 0, stepIndex: 0,
-    layout: "checklist", tab: record.recipe.method ? "method" : "weigh",
+    layout: "checklist", tab: recipeSteps(record.recipe).length ? "method" : "weigh",
   });
 }
 export function validateBakeSession(value) {
@@ -14,7 +14,7 @@ export function validateBakeSession(value) {
   const notes = value.notes === undefined ? "" : value.notes;
   if (typeof notes !== "string" || notes.length > 4000) throw Error("Bake notes must be text of at most 4,000 characters.");
   const recipe = validate(value.recipe), ingredients = weighedIngredients(recipe),
-    steps = recipe.method?.steps.length ?? 0;
+    steps = recipeSteps(recipe).length;
   const index = (n, max) => Number.isInteger(n) && n >= 0 && n < Math.max(1, max) ? n : 0;
   const checked = (values, max) => Array.isArray(values)
     ? [...new Set(values.filter((n) => Number.isInteger(n) && n >= 0 && n < max))] : [];
@@ -33,7 +33,7 @@ export function validateBakeSession(value) {
 }
 
 export function unfinishedEarlierSteps(session) {
-  return (session.recipe.method?.steps ?? []).slice(0, session.stepIndex).flatMap((_, index) =>
+  return recipeSteps(session.recipe).slice(0, session.stepIndex).flatMap((_, index) =>
     session.completedSteps.includes(index) ? [] : [index]);
 }
 

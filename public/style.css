@@ -140,6 +140,18 @@ summary .hint { display: block; flex-basis: 100%; margin: 0 0 0 24px; font-weigh
 .result dl { margin: 24px 0 12px; }
 .result dl > div { display: flex; justify-content: space-between; gap: 16px; border-bottom: 1px solid #d8e1cf; padding: 10px 0; font-size: 13px; }
 .result dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+.formula-table { width: 100%; margin-top: 12px; border-collapse: collapse; font-size: 13px; }
+.formula-table :is(th, td) { padding: 8px 0 8px 6px; border-bottom: 1px solid #d8e1cf; text-align: right; }
+.formula-table tr > :first-child { padding-left: 0; text-align: left; }
+.formula-table td, .levain-weights dd { font-variant-numeric: tabular-nums; }
+.levain-ratio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; border: 0; margin: 8px 0; padding: 0; }
+.levain-ratio legend { font-weight: 650; }
+.levain-weights { margin: 12px 0; }
+.levain-weights > div { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--line); padding: 8px 0; font-size: 13px; }
+.levain-weights dd { margin: 0; text-align: right; font-weight: 650; }
+#levainUseAt { min-width: 0; }
+#levainBuildAt:not(:empty) { display: block; font-size: 14px; font-weight: 650; margin: 0 0 14px; }
+#levainSummary { overflow-wrap: anywhere; }
 .portion { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 20px; font-size: 13px; }
 .portion label { margin: 0; }
 .portion input { width: 66px; }

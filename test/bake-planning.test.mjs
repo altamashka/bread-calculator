@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { defaults, validate, calculate, ingredientPlan, weighedIngredients, scale, toQuery, fromQuery } from "../public/math.mjs";
+import { defaults, validate, calculate, ingredientPlan, weighedIngredients, scale, toQuery, fromQuery, recipeSteps, schemaRecipe, setPrefermentedFlour } from "../public/math.mjs";
 import { validateMethod, methodSnapshot } from "../public/methods-model.mjs";
 import { newBakeSession, validateBakeSession } from "../public/bake-mode-model.mjs";
 import { validateBake } from "../public/bakes-model.mjs";
@@ -122,4 +122,78 @@ test("chocolate additions retain weights and snapshots through planning, scaling
   assert.deepEqual(validateBakeSession(JSON.parse(JSON.stringify(session))).recipe, recipe);
   const scaled = scale(recipe, 1000);
   near([...ingredientPlan(scaled).preparation, ...ingredientPlan(scaled).steps.flat()].reduce((n, row) => n + row.grams, 0), 1000);
+});
+
+test("spreadsheet formula balances levain, mix and total flour", () => {
+  const totalFlour = 3600 / 1.82;
+  const recipe = setPrefermentedFlour({
+    ...defaults(),
+    flour: totalFlour * 0.95,
+    water: 100 * (0.8 - 0.05) / 0.95,
+    salt: 2 / 0.95,
+    leaven: 10 / 0.95,
+    levain: { starterParts: 1, flourParts: 5, waterParts: 5, seedHydration: 100 },
+  }, 10);
+  const c = calculate(recipe);
+  near(c.dough, 3600);
+  near(c.totalFlour, totalFlour);
+  near(c.hydration, 80);
+  near(c.saltTotal, 2);
+  near(c.prefermented, 10);
+  near(c.levain.grams, 0.2 * totalFlour);
+  near(c.levain.seed, c.levain.grams / 11);
+  near(c.levain.flour, c.levain.grams * 5 / 11);
+  near(c.levain.water, c.levain.flour);
+});
+
+test("stiff and liquid levain builds account for seed hydration and scale with the batch", () => {
+  for (const [seedHydration, waterParts] of [[0, 0], [50, 2], [125, 6], [500, 25]]) {
+    const levain = { starterParts: 1, flourParts: 5, waterParts, seedHydration };
+    const recipe = validate({ ...defaults(), levain, milk: 5 });
+    const batch = scale(recipe, 1234.567), c = calculate(batch);
+    const seedFlour = c.levain.seed / (1 + seedHydration / 100);
+    near(c.dough, 1234.567);
+    near(c.starterFlour, c.levain.flour + seedFlour);
+    near(c.starterWater, c.levain.water + c.levain.seed - seedFlour);
+    near(c.levain.seed + c.levain.flour + c.levain.water, c.grams.leaven);
+    near(weighedIngredients(batch).reduce((sum, row) => sum + row.grams, 0), c.dough);
+    assert.deepEqual(fromQuery(toQuery(batch)), batch);
+    const adjusted = calculate(setPrefermentedFlour(batch, 5));
+    near(adjusted.totalFlour, c.totalFlour);
+    near(adjusted.totalWater, c.totalWater);
+    near(adjusted.grams.milk, c.grams.milk);
+    near(adjusted.dough, c.dough);
+    near(adjusted.prefermented, 5);
+  }
+  assert.throws(() => setPrefermentedFlour({ ...defaults(), water: 0 }, 50), /more water/);
+  const levain = { starterParts: 1, flourParts: 5, waterParts: 5, seedHydration: 100 };
+  for (const invalid of [{ starterParts: 0 }, { flourParts: 0 }, { waterParts: -1 }, { waterParts: 100 },
+    { seedHydration: 600 }, { restMinutes: 10081 }, { notes: 12 }])
+    assert.throws(() => validate({ ...defaults(), levain: { ...levain, ...invalid } }));
+});
+
+test("a captured levain build leads the timeline and preserves dough-step assignments", () => {
+  const levain = { starterParts: 1, flourParts: 5, waterParts: 5, seedHydration: 100,
+    restMinutes: 600, notes: "Use rye flour." };
+  const draft = { ...defaults(), levain, method: method() };
+  const session = newBakeSession({ id: randomUUID(), recipe: draft });
+  draft.levain.flourParts = 4;
+  assert.equal(session.recipe.levain.flourParts, 5);
+  assert.equal(session.recipe.method.steps.length, 2);
+  assert.deepEqual(recipeSteps(session.recipe).map((step) => step.title), ["Build the levain", "Mix", "Mix"]);
+  const plan = ingredientPlan(session.recipe);
+  near(plan.steps[0].reduce((sum, row) => sum + row.grams, 0), 200);
+  near(plan.steps[2].find((row) => row.key === "leaven").grams, 200);
+  const timing = { completedAt: "2026-12-07T21:00:00+01:00" };
+  const progressed = validateBakeSession({ ...session, stepIndex: 2, completedSteps: [0],
+    weighedAdditions: ["levain:seed", "1:water", "2:leaven", "0:leaven"], stepTimings: [timing] });
+  assert.equal(progressed.stepIndex, 2);
+  assert.deepEqual(progressed.weighedAdditions, ["levain:seed", "1:water", "2:leaven"]);
+  assert.equal(restDeadline(progressed, 0), "2026-12-08T06:00:00.000Z");
+  const bake = validateBake({ date: "2026-12-08", recipe: session.recipe, stepTimings: [{}, {}, timing] });
+  assert.equal(bake.stepTimings[2].completedAt, timing.completedAt);
+  const alone = newBakeSession({ id: session.recipeId, recipe: { ...session.recipe, method: null } });
+  assert.equal(alone.tab, "method");
+  assert.equal(recipeSteps(alone.recipe).length, 1);
+  assert.match(schemaRecipe(alone.recipe).recipeInstructions[0].text, /200 g ripe levain/);
 });

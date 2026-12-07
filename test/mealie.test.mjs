@@ -153,3 +153,22 @@ test("chocolate exports use distinct weighed foods and retain remote identity on
   assert.deepEqual(await syncMealie(record, persist), { ok: true, changed: false });
   assert.equal(state.patches, 1);
 });
+
+test("a levain build exports as preparation for one weighed levain and keeps the existing Mealie link", async (t) => {
+  const { state, record, persist } = fixture(t);
+  const levain = { starterParts: 1, flourParts: 5, waterParts: 5, seedHydration: 100, restMinutes: 600, notes: "Check for rise." };
+  record.recipe = validate({ ...record.recipe, leaven: 20, levain });
+  const remoteId = record.mealieRecipeId;
+  await syncMealie(record, persist);
+  const ingredients = state.remote.recipeIngredient;
+  assert.equal(ingredients.find((row) => row.food.name === "ripe levain").quantity, 200);
+  assert.equal(ingredients.reduce((sum, row) => sum + row.quantity, 0), 1970);
+  const step = state.remote.recipeInstructions[0];
+  assert.equal(step.title, "Build the levain");
+  assert.match(step.text, /18.2 g ripe seed starter/);
+  assert.match(step.text, /600 minutes/);
+  assert.deepEqual(step.ingredientReferences, []);
+  assert.deepEqual(JSON.parse(state.remote.extras.breadCalculator).formula.levain, levain);
+  assert.equal(record.mealieRecipeId, remoteId);
+  assert.deepEqual(await syncMealie(record, persist), { ok: true, changed: false });
+});

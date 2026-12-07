@@ -1,4 +1,4 @@
-import { calculate, weighedIngredients, ingredientPlan } from "./math.mjs";
+import { calculate, weighedIngredients, ingredientPlan, recipeSteps, validate } from "./math.mjs";
 import {
   newBakeSession, validateBakeSession, bakeSessionKey, bakeDraft, recoverableBakeDraft,
   unfinishedEarlierSteps, markEarlierStepsDone,
@@ -91,7 +91,7 @@ function updateWeighedProgress() {
   const prepared = plan.preparation.filter((row) => session.weighed.includes(row.originalIndex)).length;
   $("weighedProgress").textContent = `${prepared} of ${plan.preparation.length} preparation portions weighed`;
   $("weighedMeter").value = plan.preparation.length ? 100 * prepared / plan.preparation.length : 0;
-  $("continueMethod").hidden = !session.recipe.method;
+  $("continueMethod").hidden = !recipeSteps(session.recipe).length;
 }
 function weighRow(row, checked, onChange) {
   const label = document.createElement("label"); label.className = "weigh-row";
@@ -165,24 +165,31 @@ function timingSummary(index) {
 }
 function updateClock() {
   if (!session) return;
-  const steps = session.recipe.method?.steps ?? [], index = session.stepIndex, step = steps[index];
+  const steps = recipeSteps(session.recipe), index = session.stepIndex, step = steps[index];
   if (!step) { $("restClock").hidden = true; return; }
   const timing = actionTiming(index), next = steps[index + 1], nextTiming = actionTiming(index + 1), now = Date.now();
+  const buildingLevain = index === 0 && session.recipe.levain;
   let prompt = "", countdown = "";
   if (timing.completedAt) {
     const deadline = Date.parse(restDeadline(session, index) ?? timing.completedAt);
-    prompt = next ? `Next: ${next.title}. ${step.restMinutes ? `Planned rest ends ${clockLabel(deadline)}.` : "No planned rest; continue when ready."}`
-      : step.restMinutes ? `Final planned rest ends ${clockLabel(deadline)}.` : "Final action finished. Record your bake result when ready.";
-    if (next && nextTiming.startedAt) countdown = `Next action started ${clockLabel(nextTiming.startedAt)}.`;
-    else if (next && session.completedSteps.includes(index + 1)) countdown = "Next action marked done.";
-    else if (step.restMinutes) countdown = now < deadline ? `${duration(Math.ceil((deadline - now) / 60000))} of planned rest remaining` : `Planned rest elapsed${now - deadline >= 60000 ? ` · ${duration(Math.floor((now - deadline) / 60000))} since due` : ""}. Check dough condition.`;
+    if (buildingLevain) {
+      prompt = step.restMinutes ? `Check the levain around ${clockLabel(deadline)}.` : "Check the levain before adding it to the dough.";
+      if (step.restMinutes)
+        countdown = now < deadline ? `${duration(Math.ceil((deadline - now) / 60000))} until the planned check` : "Check for rise and aeration now.";
+    } else {
+      prompt = next ? `Next: ${next.title}. ${step.restMinutes ? `Planned rest ends ${clockLabel(deadline)}.` : "No planned rest; continue when ready."}`
+        : step.restMinutes ? `Final planned rest ends ${clockLabel(deadline)}.` : "Final action finished. Record your bake result when ready.";
+      if (next && nextTiming.startedAt) countdown = `Next action started ${clockLabel(nextTiming.startedAt)}.`;
+      else if (next && session.completedSteps.includes(index + 1)) countdown = "Next action marked done.";
+      else if (step.restMinutes) countdown = now < deadline ? `${duration(Math.ceil((deadline - now) / 60000))} of planned rest remaining` : `Planned rest elapsed${now - deadline >= 60000 ? ` · ${duration(Math.floor((now - deadline) / 60000))} since due` : ""}. Check dough condition.`;
+    }
   } else if (session.completedSteps.includes(index)) {
     prompt = "Marked done. Add the finish time if you know it.";
   } else if (timing.startedAt) {
     prompt = "Action in progress";
     countdown = `Started ${clockLabel(timing.startedAt)} · ${duration(Math.max(0, Math.floor((now - Date.parse(timing.startedAt)) / 60000)))} elapsed`;
   } else {
-    const previousRest = restDeadline(session, index - 1);
+    const previousRest = index === 1 && session.recipe.levain ? null : restDeadline(session, index - 1);
     if (previousRest) {
       const deadline = Date.parse(previousRest);
       prompt = `This action is planned after the previous rest, at ${clockLabel(deadline)}.`;
@@ -213,7 +220,7 @@ function showStep(index) {
   $("stepTitle").focus();
 }
 function renderMethod() {
-  const steps = session.recipe.method?.steps ?? [], step = steps[session.stepIndex];
+  const steps = recipeSteps(session.recipe), step = steps[session.stepIndex];
   const earlierCount = unfinishedEarlierSteps(session).length;
   $("catchUp").hidden = !earlierCount;
   $("markEarlierDone").textContent = earlierCount === 1
@@ -227,7 +234,8 @@ function renderMethod() {
     const title = document.createElement("span"); title.textContent = item.title;
     const actual = document.createElement("small"); actual.className = "timeline-actual"; actual.textContent = timingSummary(index);
     const deadline = restDeadline(session, index);
-    if (deadline) actual.textContent += ` · planned rest ends ${clockLabel(deadline)}`;
+    if (deadline) actual.textContent += index === 0 && session.recipe.levain
+      ? ` · levain check ${clockLabel(deadline)}` : ` · planned rest ends ${clockLabel(deadline)}`;
     title.append(actual);
     const state = document.createElement("span"); state.className = "method-step-state";
     state.textContent = complete ? "Done" : index === session.stepIndex ? "Selected" : "";
@@ -244,10 +252,14 @@ function renderMethod() {
   $("stepTitle").textContent = step?.title ?? "Ingredients only";
   $("stepInstructions").textContent = step?.instructions ?? "Edit and save the recipe to choose a method for your next bake.";
   $("stepRest").hidden = !step?.restMinutes;
-  $("stepRest").textContent = step?.restMinutes ? `Planned rest · ${duration(step.restMinutes)}` : "";
+  const buildingLevain = session.recipe.levain && session.stepIndex === 0;
+  $("stepRest").textContent = step?.restMinutes
+    ? `${buildingLevain ? "Planned lead time" : "Planned rest"} · ${duration(step.restMinutes)}` : "";
   $("stepTiming").hidden = !step;
   const portions = plan.steps[session.stepIndex] ?? [];
   $("stepIngredients").hidden = !portions.length;
+  $("stepIngredientsHeading").textContent = buildingLevain
+    ? "Weigh for the levain" : "Weigh for this step";
   $("stepIngredientList").replaceChildren();
   for (const row of portions) $("stepIngredientList").append(weighRow(row, session.weighedAdditions.includes(row.id), (checked) => {
     session.weighedAdditions = toggle(session.weighedAdditions, row.id, checked); persist();
@@ -258,7 +270,8 @@ function renderMethod() {
   $("actualTimes").hidden = !$("actualTimes").textContent;
   $("startAction").hidden = complete || !!timing.startedAt;
   $("finishAction").hidden = complete || !timing.startedAt;
-  $("finishAction").textContent = step?.restMinutes ? "Finish action and start rest" : "Finish action";
+  $("finishAction").textContent = buildingLevain ? "Finish building levain"
+    : step?.restMinutes ? "Finish action and start rest" : "Finish action";
   $("markDone").hidden = complete;
   $("markDone").textContent = timing.startedAt ? "Mark done without finish time" : "Mark done without time";
   $("reopenAction").hidden = !complete;
@@ -276,7 +289,7 @@ function render() {
   const c = calculate(session.recipe); rows = weighedIngredients(session.recipe); plan = ingredientPlan(session.recipe);
   $("recipeTitle").textContent = session.recipe.name;
   $("batchSummary").textContent = `${g(c.dough)} dough · ${session.recipe.portions} pieces of ${g(c.portion)}`;
-  const recipeChanged = latest && !same(latest.recipe, session.recipe);
+  const recipeChanged = latest && !same(validate(latest.recipe), session.recipe);
   $("snapshotNotice").hidden = !!latest && !recipeChanged;
   $("snapshotNotice").textContent = recipeChanged
     ? "The saved recipe has changed. This bake keeps the version you started with."
@@ -392,7 +405,7 @@ try {
     try { if (!params.has("new") && !sessionStorage.getItem(marker)) stored = readDraft(bakeSessionKey(recipeId)); } catch {}
     if (stored) { try { session = validateBakeSession(stored); if (session.recipeId !== recipeId) session = null; else migrated = true; } catch {} }
     session ??= newBakeSession(latest);
-    if (session.recipe.method) session.tab = "method";
+    if (recipeSteps(session.recipe).length) session.tab = "method";
     sessionId = crypto.randomUUID();
     history.replaceState(null, "", `/bake?sessionId=${encodeURIComponent(sessionId)}`);
     try { record = await post("/api/bake-sessions", { id: sessionId, session }); }

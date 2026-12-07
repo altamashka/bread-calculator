@@ -1,4 +1,4 @@
-import { validateSnapshot } from "./methods-model.mjs";
+import { InputError, validateSnapshot } from "./methods-model.mjs";
 export const defaults = () => ({
   version: 1,
   name: "Everyday sourdough",
@@ -38,6 +38,41 @@ export const ingredients = {
   milkChocolate: "Milk chocolate",
   darkChocolate: "Dark chocolate",
 };
+function validateLevain(input) {
+  if (input == null) return null;
+  if (typeof input !== "object" || Array.isArray(input))
+    throw new InputError("Enter a levain build.");
+  const { starterParts, flourParts, waterParts, seedHydration, restMinutes = 0, notes = "" } = input;
+  for (const [parts, label, min] of [
+    [starterParts, "starter", 0.001],
+    [flourParts, "flour", 0.001],
+    [waterParts, "water", 0],
+  ]) {
+    if (!Number.isFinite(parts) || parts < min || parts > 100000)
+      throw new InputError(`Enter levain ${label} parts between ${min} and 100000.`);
+  }
+  if (!Number.isFinite(seedHydration) || seedHydration < 0 || seedHydration > 500)
+    throw new InputError("Enter a seed starter hydration between 0 and 500%.");
+  if (!Number.isInteger(restMinutes) || restMinutes < 0 || restMinutes > 10080)
+    throw new InputError("Enter a levain lead time between 0 and 168 hours.");
+  if (typeof notes !== "string" || notes.length > 1000)
+    throw new InputError("Use up to 1,000 characters for levain notes.");
+  return { starterParts, flourParts, waterParts, seedHydration, restMinutes, notes };
+}
+function ratioLabel({ starterParts, flourParts, waterParts }) {
+  return [starterParts, flourParts, waterParts].join(":");
+}
+function levainWeights(levain, grams, hydration) {
+  const scale = grams / (levain.starterParts + levain.flourParts + levain.waterParts);
+  return {
+    grams,
+    seed: levain.starterParts * scale,
+    flour: levain.flourParts * scale,
+    water: levain.waterParts * scale,
+    hydration,
+    ratio: ratioLabel(levain),
+  };
+}
 export function validate(input) {
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw Error("A recipe object is required.");
@@ -82,6 +117,18 @@ export function validate(input) {
       "Use a recipe name up to 120 characters and notes up to 10,000 characters.",
     );
   r.method = validateSnapshot(r.method);
+  const levain = validateLevain(input.levain);
+  if (levain) {
+    if (!r.leaven) throw new InputError("Enter a positive levain weight for this build.");
+    const seedFlour = levain.starterParts / (1 + levain.seedHydration / 100);
+    const flour = levain.flourParts + seedFlour;
+    const water = levain.waterParts + seedFlour * levain.seedHydration / 100;
+    r.starterHydration = 100 * water / flour;
+    if (r.starterHydration > 500 + 1e-10)
+      throw new InputError("Enter a levain ratio that yields at most 500% hydration.");
+    r.starterHydration = Math.min(500, r.starterHydration);
+    r.levain = levain;
+  }
   return r;
 }
 export function calculate(input) {
@@ -96,6 +143,7 @@ export function calculate(input) {
   const dough = r.flour + Object.values(grams).reduce((a, b) => a + b, 0);
   return {
     grams,
+    levain: r.levain ? levainWeights(r.levain, grams.leaven, r.starterHydration) : null,
     starterFlour,
     starterWater,
     totalFlour,
@@ -116,6 +164,26 @@ export function scale(input, target) {
     flour: (input.flour * target) / calculate(input).dough,
   });
 }
+export function setPrefermentedFlour(input, percent) {
+  const recipe = validate(input), current = calculate(recipe);
+  if (!Number.isFinite(percent) || percent < 0 || percent >= 100)
+    throw new InputError("Enter a prefermented flour percentage between 0 and less than 100.");
+  const prefermentedFlour = current.totalFlour * percent / 100;
+  const levainWater = prefermentedFlour * recipe.starterHydration / 100;
+  const flour = current.totalFlour - prefermentedFlour;
+  if (levainWater - current.totalWater > 1e-8)
+    throw new InputError("That much levain would contain more water than the whole dough.");
+  const grams = {
+    ...current.grams,
+    water: Math.max(0, current.totalWater - levainWater),
+    leaven: prefermentedFlour + levainWater,
+  };
+  return validate({
+    ...recipe,
+    flour,
+    ...Object.fromEntries(Object.entries(grams).map(([key, weight]) => [key, 100 * weight / flour])),
+  });
+}
 export function fromQuery(query) {
   const p = new URLSearchParams(query),
     r = defaults();
@@ -129,6 +197,7 @@ export function fromQuery(query) {
           : key === "method"
             ? JSON.parse(p.get(key))
             : p.get(key);
+  if (p.has("levain")) r.levain = JSON.parse(p.get("levain"));
   // BRDCLC names its three identical 100%-hydration preferments separately.
   const aliases = ["starter", "poolish"];
   if (!p.has("leaven") && aliases.some((k) => p.has(k))) r.leaven = 0;
@@ -140,8 +209,8 @@ export function fromQuery(query) {
 export function toQuery(r) {
   return new URLSearchParams(
     Object.entries(validate(r))
-      .filter(([k, v]) => k !== "method" || v !== null)
-      .map(([k, v]) => [k, k === "method" ? JSON.stringify(v) : v]),
+      .filter(([, value]) => value !== null)
+      .map(([key, value]) => [key, typeof value === "object" ? JSON.stringify(value) : value]),
   ).toString();
 }
 const g = (n) => `${Number(n.toFixed(1))} g`;
@@ -152,10 +221,24 @@ export function weighedIngredients(input) {
     { key: "wholeWheat", name: "whole wheat flour", grams: r.flour * r.wholeWheat / 100, note: "" },
     { key: "rye", name: "rye flour", grams: r.flour * r.rye / 100, note: "" },
     ...Object.entries(c.grams).map(([key, grams]) => ({
-      key, name: ingredients[key], grams,
-      note: key === "leaven" ? `(${r.starterHydration}% hydration)` : "",
+      key, name: key === "leaven" && r.levain ? "ripe levain" : ingredients[key], grams,
+      note: key === "leaven" ? `(${r.levain ? Number(r.starterHydration.toFixed(2)) : r.starterHydration}% hydration)` : "",
     })),
   ].filter((row) => row.grams > 0);
+}
+export function recipeSteps(recipe) {
+  const steps = recipe?.method?.steps ?? [], levain = recipe?.levain;
+  if (!levain) return steps;
+  return [{
+    kind: "levain",
+    title: "Build the levain",
+    instructions: [
+      `Mix the build ingredients at ${ratioLabel(levain)} (starter : flour : water). Cover and leave to ripen.`,
+      "Check for rise and aeration before using the levain in the dough.",
+      levain.notes,
+    ].filter(Boolean).join("\n"),
+    restMinutes: levain.restMinutes,
+  }, ...steps];
 }
 // Method portions use the formula's ingredient groups. Added flour includes
 // every flour component; starter remains one weighed ingredient, counted once.
@@ -166,11 +249,12 @@ export function ingredientPlan(input) {
   const assigned = new Map();
   for (const step of steps) for (const { key, percent } of step.ingredientAdditions ?? [])
     assigned.set(key, (assigned.get(key) ?? 0) + percent);
+  const offset = recipe.levain ? 1 : 0;
   const plan = steps.map((step, stepIndex) => {
     const portions = new Map((step.ingredientAdditions ?? []).map((a) => [a.key, a.percent]));
     return rows.flatMap((row, originalIndex) => {
       const percent = portions.get(groupKey(row)) ?? 0;
-      return percent ? [{ ...row, originalIndex, id: `${stepIndex}:${row.key}`, percent,
+      return percent ? [{ ...row, originalIndex, id: `${stepIndex + offset}:${row.key}`, percent,
         // Normalize only floating-point overflow at an otherwise complete split.
         grams: row.grams * percent / Math.max(100, assigned.get(groupKey(row)) ?? 0) }] : [];
     });
@@ -180,10 +264,36 @@ export function ingredientPlan(input) {
     return percent > 0 ? [{ ...row, originalIndex, id: `prep:${row.key}`, percent,
       grams: row.grams * percent / 100 }] : [];
   });
+  if (recipe.levain) {
+    const build = calculate(recipe).levain;
+    plan.unshift([
+      { key: "seed", name: "Ripe seed starter", grams: build.seed },
+      { key: "flour", name: "Levain flour", grams: build.flour },
+      { key: "water", name: "Levain water", grams: build.water },
+    ].filter((row) => row.grams > 0).map((row) => ({ ...row, id: `levain:${row.key}`, percent: 100 })));
+  }
   return { preparation, steps: plan };
 }
 export function schemaRecipe(input) {
   const r = validate(input), c = calculate(r);
+  const buildLine = c.levain
+    ? `Weigh ${g(c.levain.seed)} ripe seed starter, ${g(c.levain.flour)} flour and ${g(c.levain.water)} water. Use ${g(c.levain.grams)} ripe levain in the dough.`
+    : "";
+  const instructions = recipeSteps(r).map((step, index) => ({
+    "@type": "HowToStep",
+    name: step.title,
+    text: [
+      index === 0 && buildLine,
+      step.instructions,
+      step.restMinutes && (index === 0 && c.levain
+        ? `Planned lead time is ${step.restMinutes} minutes.`
+        : `Rest for ${step.restMinutes} minutes after this step.`),
+    ].filter(Boolean).join("\n") || step.title,
+  }));
+  if (!r.method) {
+    instructions.push(...r.notes.split("\n").filter((text) => text.trim())
+      .map((text) => ({ "@type": "HowToStep", text })));
+  }
   return {
     "@context": "https://schema.org",
     "@type": "Recipe",
@@ -193,26 +303,7 @@ export function schemaRecipe(input) {
     recipeIngredient: weighedIngredients(r).map(
       ({ name, grams, note }) => `${g(grams)} ${name}${note ? ` ${note}` : ""}`,
     ),
-    recipeInstructions: r.method
-      ? r.method.steps.map((s) => ({
-          "@type": "HowToStep",
-          name: s.title,
-          text:
-            [
-              s.instructions,
-              s.restMinutes
-                ? `Rest for ${s.restMinutes} minutes after this step.`
-                : "",
-            ]
-              .filter(Boolean)
-              .join("\n") || s.title,
-        }))
-      : r.notes.trim()
-        ? r.notes
-            .split("\n")
-            .filter((s) => s.trim())
-            .map((text) => ({ "@type": "HowToStep", text }))
-        : [],
+    recipeInstructions: instructions,
     keywords: "bread, baker percentage, sourdough",
   };
 }
