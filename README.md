@@ -6,9 +6,9 @@ A private bread calculator for Ben: edit dough formulas, reuse methods, follow a
 
 ## Use it
 
-1. **Calculate:** enter grams or percentages, adjust starter hydration and scale the batch.
+1. **Calculate:** enter grams or percentages, plan a levain and scale the batch.
 2. **Save:** choose a method and optionally save a linked copy in Mealie.
-3. **Bake:** weigh ingredients by step, record action times and resume on any device.
+3. **Bake:** start with the levain build when saved, weigh by step and resume on any device.
 4. **Record:** save observations and compare past bakes.
 
 Percentages use **added flour**; total hydration includes starter flour and water. The default formula weighs 1,970 g at 77.2727% total water hydration. Planned rests are reminders to check the dough, not fermentation predictions.
