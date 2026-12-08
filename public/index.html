@@ -28,10 +28,13 @@
             <h2>Recipe</h2>
             <button id="reset" class="subtle">New recipe</button>
           </div>
-          <label for="saved">Open a saved recipe</label
-          ><select id="saved" disabled>
-            <option value="">Loading recipes…</option>
-          </select>
+          <label for="saved">Open a saved recipe</label>
+          <div class="inline">
+            <select id="saved" disabled>
+              <option value="">Loading recipes…</option>
+            </select>
+            <button type="button" class="danger" id="deleteRecipe" hidden>Delete recipe…</button>
+          </div>
           <label for="name">Recipe name</label
           ><input id="name" maxlength="120" value="Everyday sourdough" />
           <div class="flour">
@@ -407,6 +410,22 @@
           · Inspired by <a href="http://brdclc.com/">BRDCLC</a>.
         </p>
       </details>
+      <dialog id="deleteDialog" aria-labelledby="deleteTitle" aria-describedby="deleteSummary">
+        <form method="dialog">
+          <h2 id="deleteTitle">Delete recipe?</h2>
+          <p id="deleteSummary">Remove <strong id="deleteName"></strong> from Bread Bench. Saved bake sessions, bake results and reusable methods will stay in Bread Bench.</p>
+          <p id="discardDeleteEdits" hidden>Your unsaved edits to this recipe will be discarded.</p>
+          <label class="check" id="deleteMealieOption" hidden>
+            <input id="deleteMealie" type="checkbox" />
+            <span>Also delete the linked copy from Mealie</span>
+          </label>
+          <div class="dialog-actions">
+            <button id="cancelDelete" value="cancel" autofocus>Cancel</button>
+            <button type="button" class="danger" id="confirmDelete">Delete from Bread Bench</button>
+          </div>
+          <p id="deleteStatus" role="status"></p>
+        </form>
+      </dialog>
       <dialog id="methodDialog">
         <form method="dialog">
           <h2>Method for Mealie</h2>

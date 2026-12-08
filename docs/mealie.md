@@ -4,9 +4,9 @@
 
 ## Setup
 
-Bread Bench owns editable formulas, methods and bake records. Mealie receives a linked copy; edits made in Mealie are not imported back. Scale and save recipes here to keep both copies aligned. This app never deletes Mealie recipes.
+Bread Bench owns editable formulas, methods and bake records. Mealie receives a linked copy; edits made in Mealie are not imported back. Scale and save recipes here to keep both copies aligned.
 
-Set `MEALIE_URL` and `MEALIE_TOKEN` in the protected backend environment. The browser receives only a configured flag; redirects are refused. The recorded server setup uses `http://mealie:9000` on the Docker `web` network and Ben's authorized existing credential. New credentials or access changes require Ben's approval. Keep the app private: it has no separate account system.
+Set `MEALIE_URL` and `MEALIE_TOKEN` in the protected backend environment. The browser sees a configuration flag and recipe link status. Credentials stay on the backend, which refuses redirects. The recorded server setup uses `http://mealie:9000` on the Docker `web` network and Ben's authorized existing credential. New credentials or access changes require Ben's approval. Keep the app private: it has no separate account system.
 
 Create the **Bread** category in Mealie before the first sync. If it is missing, the local recipe is retained and no remote recipe is created. See [server operations](deployment.md) before changing configuration.
 
@@ -29,12 +29,19 @@ Legacy v1 exports link only when the original name and exact weighed ingredients
 
 Failed creates retain the pending attempt; failed updates retain the link. Retrying must not create duplicates. Upstream errors return a safe 502 with only the upstream status, never response bodies or recipe data.
 
+## Deleting recipes
+
+Bread Bench keeps its editable copy after a Mealie deletion. Opening a linked recipe checks the stored Mealie UUID. A 404 marks the copy as missing. Timeouts, permission errors and other failures leave the status unavailable.
+
+**Delete recipe…** removes the Bread Bench copy. **Also delete the linked copy from Mealie** requests deletion at the same time. Bread Bench verifies the UUID and uses it for the Mealie DELETE, so a renamed recipe or a reused slug does not target another recipe. The local copy is removed after Mealie deletion succeeds or Mealie confirms the linked ID is missing. Other failures retain the local copy for retry. Legacy links without a stored UUID can be cleaned up directly in Mealie. Bake sessions and results retain their captured recipe and method.
+
 ## Installed API requirements
 
 These findings apply to **Mealie v3.10.2**, inspected on 2026-10-15 and rechecked on 2026-10-31. Check the installed `/openapi.json` before integration changes.
 
 | Area | Required behavior |
 | --- | --- |
+| Lookup/delete | `GET` and `DELETE /api/recipes/{slug}` resolve UUIDs or slugs in v3.10.2. Bread Bench uses the stored UUID for link status and deletion. |
 | Create/update | `POST /api/recipes/create/html-or-json` with `ScrapeRecipeData.data` as a string; later `PATCH /api/recipes/{slug}` |
 | Snapshots | Store JSON text in extras: nested objects pass the schema but fail in SQLite |
 | Instructions | Use `title`, `summary`, `text` and explicit `ingredientReferences: []`; omitting the array causes HTTP 500 |

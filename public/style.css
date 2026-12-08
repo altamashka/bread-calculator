@@ -59,6 +59,11 @@ button:disabled:hover { background: var(--surface-raised); border-color: #ccd6c9
 .primary:disabled:hover { background: var(--brand); border-color: var(--brand); }
 .subtle { background: transparent; border-color: transparent; padding-inline: 8px; color: var(--muted); }
 .subtle:hover { background: var(--soft); border-color: transparent; color: var(--brand); }
+.danger { color: #873b29; border-color: #e4c3b9; }
+.danger:hover { background: #fff0ea; border-color: #cc9d90; }
+#deleteRecipe { flex: none; }
+#deleteStatus { margin-bottom: 0; }
+#deleteStatus:empty { display: none; }
 .wide { width: 100%; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 
