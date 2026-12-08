@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <meta name="theme-color" content="#f4f3ee" />
+    <meta name="theme-color" content="#0057ff" />
     <title>Bake · Bread Bench</title>
     <link rel="stylesheet" href="/style.css" />
     <script type="module" src="/bake-mode.mjs"></script>
@@ -18,14 +18,14 @@
       <button id="retrySave" hidden>Retry saving progress</button>
       <section id="bakeSession" hidden>
         <div class="bake-heading">
-          <div><p class="eyebrow">YOUR BAKING WORKSPACE</p><h2 id="recipeTitle"></h2><p id="batchSummary"></p></div>
+          <div><h2 id="recipeTitle"></h2><p id="batchSummary"></p></div>
           <div class="bake-heading-actions"><a id="editRecipe" class="button-link">Edit recipe</a><button id="newSession" class="subtle">Start a new bake</button></div>
         </div>
         <p id="snapshotNotice" class="snapshot-notice" role="status" hidden></p>
         <div class="bake-tabs" role="group" aria-label="Baking view"><button id="methodTab" aria-pressed="true">Step &amp; timeline</button><button id="weighTab" aria-pressed="false">Preparation</button></div>
         <div class="bake-columns">
           <section id="methodPanel" class="bake-card" aria-label="Follow method" hidden>
-            <div class="progress-line"><p id="stepProgress" role="status" aria-live="polite"></p><progress id="methodMeter" max="100" value="0" aria-label="Method steps completed"></progress></div>
+            <div class="progress-line panel-heading"><p id="stepProgress" role="status" aria-live="polite"></p><progress id="methodMeter" max="100" value="0" aria-label="Method steps completed"></progress></div>
             <details id="methodPlan"><summary>Choose a step in the timeline</summary><div id="methodSteps" class="method-step-list" role="group" aria-label="Method steps"></div></details>
             <div class="current-step"><h3 id="stepTitle" tabindex="-1"></h3><div id="catchUp" hidden><button id="markEarlierDone" aria-describedby="catchUpHint"></button><p id="catchUpHint" class="hint">You can add actual times later from the timeline.</p></div><p id="stepInstructions" class="step-instructions"></p><p id="stepRest"></p><div id="restClock" class="rest-clock"><p id="nextPrompt"></p><p id="restCountdown"></p></div></div>
             <section id="stepIngredients" aria-labelledby="stepIngredientsHeading" hidden><h4 id="stepIngredientsHeading">Weigh for this step</h4><div id="stepIngredientList"></div></section>
@@ -38,7 +38,7 @@
             <div id="methodActions" class="bake-step-actions"><button id="previousStep">Previous step</button><button id="nextStep">Next step</button></div>
           </section>
           <section id="weighPanel" class="bake-card" aria-label="Weigh ingredients">
-            <div class="bake-card-heading">
+            <div class="bake-card-heading panel-heading">
               <div><p class="eyebrow">OPTIONAL PREPARATION</p><h2>Weigh ahead</h2></div>
               <label for="weighLayout" class="layout-picker"><span class="sr-only">Weighing layout</span><select id="weighLayout"><option value="checklist">Checklist</option><option value="focus">One ingredient</option></select></label>
             </div>
@@ -49,7 +49,7 @@
           </section>
         </div>
         <section class="bake-card" aria-labelledby="bakeNotesHeading">
-          <h2 id="bakeNotesHeading">Bake notes</h2>
+          <h2 class="panel-heading" id="bakeNotesHeading">Bake notes</h2>
           <p id="bakeNotesHint" class="hint">Notes save with this in-progress bake so you can continue them on another device.</p>
           <label for="bakeNotes">Notes</label>
           <textarea id="bakeNotes" rows="4" maxlength="4000" aria-describedby="bakeNotesHint"></textarea>
