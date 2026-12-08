@@ -6,6 +6,8 @@
 
 Bread Bench puts formula editing, the current bake action and result recording first. It uses native controls, system fonts and one shared stylesheet, with no framework or external assets.
 
+The theme draws its electric blue, white branch lines and grey header bars from the Reverse Engineering archive. Music Digest’s notched tabs and prominent numeric readouts informed the navigation and dough totals. Bread Bench uses system monospace for headings, measurements and buttons, with sentence-case instructions and editable recipe names. [Reverse Engineering](https://reverseengineering.software/) · [Music Digest template](https://github.com/altamashka/music-digest/blob/main/app/templates/index.html)
+
 | Principle | Application | Reference |
 | --- | --- | --- |
 | Clear hierarchy | Current action and timeline lead the bake view; ingredient portions appear at their assigned step | [NN/g: visual hierarchy](https://www.nngroup.com/articles/visual-hierarchy-ux-definition/) |
@@ -28,4 +30,4 @@ Completed ingredients keep legible weights and checkmarks. Progress shows checke
 
 October/November 2026 browser reviews used invented isolated records at 320, 390, 768, 1024 and 1440 CSS pixels. Checks covered editing/recording, advanced sections, keyboard focus, fixed actions, overflow, empty states, long content, recovery and partial Mealie failures. Node tests and Docker checks remain required.
 
-Measured text contrast: primary 12.26:1; secondary 4.84:1; completed ingredients 5.16:1; primary actions 8.10:1; planned-rest notes 5.84:1. These targeted checks do not claim a full WCAG audit or physical-device testing. See [timing validation](research.md#validation-record).
+The December 2026 theme has measured contrast of 5.52:1 for the white masthead on blue, 10.71:1 for dark headings on grey, 7.59:1 for primary buttons and 6.64:1 for the hydration readout. See [timing validation](research.md#validation-record) for earlier workflow checks.
