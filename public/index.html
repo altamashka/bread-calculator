@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <meta name="theme-color" content="#f4f3ee" />
-    <title>Bread calculator</title>
+    <meta name="theme-color" content="#0057ff" />
+    <title>Bread calculator · Bread Bench</title>
     <link rel="stylesheet" href="/style.css" />
     <script type="module" src="/app.mjs"></script>
     <script type="module" src="/temperature.mjs"></script>
@@ -24,7 +24,7 @@
       </div>
       <div class="workspace">
         <section class="panel recipe">
-          <div class="section-title">
+          <div class="section-title panel-heading">
             <h2>Recipe</h2>
             <button id="reset" class="subtle">New recipe</button>
           </div>
@@ -169,11 +169,11 @@
         </section>
         <aside>
           <section class="panel result">
-            <p class="eyebrow">DOUGH TOTALS</p>
+            <h2 class="panel-heading">Dough totals</h2>
             <div class="hero-number">
               <span id="hydration">—</span><span>%</span>
             </div>
-            <h2>Total water hydration</h2>
+            <p class="metric-label">Total water hydration</p>
             <p class="hint">Includes the flour and water in the starter or levain.</p>
             <dl>
               <div>
@@ -238,7 +238,7 @@
             </details>
           </section>
           <section class="panel keep">
-            <div class="section-title">
+            <div class="section-title panel-heading">
               <h2>Save recipe</h2>
               <span id="saveState" class="state">Not saved</span>
             </div>
