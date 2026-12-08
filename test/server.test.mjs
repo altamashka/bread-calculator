@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import http from "node:http";
 import { defaults, schemaRecipe } from "../public/math.mjs";
+import { newBakeSession } from "../public/bake-mode-model.mjs";
 process.env.DATA_DIR = await mkdtemp(`${tmpdir()}/bread-test-`);
 const { createServer } = await import("../server.mjs");
 test("HTTP persistence, method snapshots and Mealie create/update/retry avoid duplicates", async (t) => {
@@ -21,6 +22,8 @@ test("HTTP persistence, method snapshots and Mealie create/update/retry avoid du
   let creates = 0,
     patches = 0,
     failPatch = false;
+  let lookupError, deleteError, pausedDelete;
+  const remoteDeletes = [];
   const mock = http.createServer(async (req, res) => {
     assert.equal(req.headers.authorization, "Bearer test-token");
     let body = "";
@@ -47,15 +50,14 @@ test("HTTP persistence, method snapshots and Mealie create/update/retry avoid du
         // clears the existing category's non-null group FK and fails integrity.
         categoryAvailable ? { ...breadCategory, groupId: null, recipes: [] } : {},
       );
-    if (url.pathname === "/api/recipes" && req.method === "GET")
+    if (url.pathname === "/api/recipes" && req.method === "GET") {
+      const byId = url.searchParams.get("queryFilter")?.match(/^id = "(.*)"$/)?.[1];
+      const items = [...remote.values()].filter((r) => !byId || r.id === byId);
       return send(200, {
-        items: [...remote.values()].map((r) => ({
-          id: r.id,
-          slug: r.slug,
-          name: r.name,
-        })),
-        total: remote.size,
+        items: items.map(({ id, slug, name }) => ({ id, slug, name })),
+        total: items.length,
       });
+    }
     if (
       url.pathname === "/api/recipes/create/html-or-json" &&
       req.method === "POST"
@@ -74,10 +76,22 @@ test("HTTP persistence, method snapshots and Mealie create/update/retry avoid du
       });
       return send(201, slug);
     }
-    const slug = decodeURIComponent(url.pathname.split("/").at(-1)),
-      r = remote.get(slug);
+    const key = decodeURIComponent(url.pathname.split("/").at(-1));
+    const r = remote.get(key) ?? [...remote.values()].find((recipe) => recipe.id === key);
+    if (req.method === "GET" && lookupError) return send(lookupError, {});
     if (!r) return send(404, {});
     if (req.method === "GET") return send(200, r);
+    if (req.method === "DELETE") {
+      assert.equal(key, r.id);
+      remoteDeletes.push(key);
+      if (deleteError) return send(deleteError, {});
+      if (pausedDelete) {
+        pausedDelete.arrived.resolve();
+        await pausedDelete.release.promise;
+      }
+      remote.delete(r.slug);
+      return send(200, r);
+    }
     if (req.method === "PATCH") {
       patches++;
       if (Object.values(value.extras ?? {}).some((v) => typeof v !== "string"))
@@ -345,4 +359,89 @@ test("HTTP persistence, method snapshots and Mealie create/update/retry avoid du
   assert.match((await blocked.json()).error, /Create the "Bread" category/);
   assert.equal(creates, beforeCreates);
   assert.ok((await get("/api/recipes")).some((r) => r.id === missingCategory.id));
+
+  await t.test("recipe cleanup preserves baking history and deletes only confirmed copies", async () => {
+    const list = () => get("/api/recipes");
+    const linkStatus = (id) => get("/api/mealie/status?id=" + id);
+    const remove = (record, mealieId, headers) => {
+      const query = new URLSearchParams({ updatedAt: record.updatedAt ?? "" });
+      if (mealieId !== undefined) query.set("mealieId", mealieId);
+      return fetch(`${base}/api/recipes/${record.id}?${query}`, { method: "DELETE", headers });
+    };
+    const recipes = await list();
+    const [active, localOnly, missing] = [saved.id, retry.id, wholegrain.id]
+      .map((id) => recipes.find((r) => r.id === id));
+    const started = await (await post("/api/bake-sessions", { session: newBakeSession(active) })).json();
+    assert.ok(started.id);
+
+    assert.equal((await remove(active, active.mealieRecipeId, { Origin: "https://other.invalid" })).status, 403);
+    assert.equal((await remove({ ...active, id: "invalid" })).status, 400);
+    assert.equal((await remove({ ...active, updatedAt: "older" }, active.mealieRecipeId)).status, 409);
+    assert.equal((await remove(active, localOnly.mealieRecipeId)).status, 409);
+    assert.deepEqual(remoteDeletes, []);
+
+    const renamed = remote.get(active.mealieSlug);
+    remote.set(active.mealieSlug, { ...renamed, id: randomUUID() });
+    renamed.slug = "renamed-loaf";
+    remote.set(renamed.slug, renamed);
+    assert.equal((await linkStatus(active.id)).link, "linked");
+    const marker = renamed.extras.breadCalculator;
+    renamed.extras = { breadCalculator: JSON.stringify({ recipeId: randomUUID() }) };
+    assert.equal((await remove(active, active.mealieRecipeId)).status, 400);
+    assert.deepEqual(remoteDeletes, []);
+    renamed.extras.breadCalculator = marker;
+    lookupError = 503;
+    assert.equal((await linkStatus(active.id)).link, "unavailable");
+    assert.equal((await remove(active, active.mealieRecipeId)).status, 502);
+    lookupError = undefined;
+    deleteError = 403;
+    assert.equal((await remove(active, active.mealieRecipeId)).status, 502);
+    assert.ok((await list()).some((r) => r.id === active.id));
+    deleteError = undefined;
+
+    pausedDelete = { arrived: Promise.withResolvers(), release: Promise.withResolvers() };
+    const deleting = remove(active, active.mealieRecipeId);
+    try {
+      await Promise.race([
+        pausedDelete.arrived.promise,
+        deleting.then(() => assert.fail("Delete did not reach Mealie")),
+      ]);
+      assert.equal((await post("/api/recipes", { id: active.id, recipe: active.recipe })).status, 409);
+      assert.equal((await post("/api/mealie", { id: active.id })).status, 409);
+      assert.equal((await remove(active)).status, 409);
+    } finally {
+      pausedDelete.release.resolve();
+    }
+    assert.deepEqual(await (await deleting).json(), { ok: true, mealie: "removed" });
+    assert.ok(remote.has(active.mealieSlug));
+    assert.ok(!remote.has(renamed.slug));
+    assert.equal((await post("/api/recipes", { id: active.id, recipe: active.recipe })).status, 404);
+    assert.equal((await post("/api/mealie", { id: active.id })).status, 404);
+    assert.deepEqual(await (await remove(active, active.mealieRecipeId)).json(), { ok: true, alreadyDeleted: true });
+
+    const calls = remoteDeletes.length;
+    assert.deepEqual(await (await remove(localOnly)).json(), { ok: true, mealie: null });
+    assert.ok(remote.has(localOnly.mealieSlug));
+    remote.delete(missing.mealieSlug);
+    categoryAvailable = true;
+    const createsBeforeRetry = creates;
+    const saveMissing = await post("/api/mealie", { id: missing.id });
+    assert.equal(saveMissing.status, 400);
+    assert.match((await saveMissing.json()).error, /linked Mealie recipe was removed/);
+    assert.equal(creates, createsBeforeRetry);
+    const missingStatus = await linkStatus(missing.id);
+    assert.equal(missingStatus.link, "missing");
+    assert.equal(missingStatus.synced, false);
+    assert.ok((await list()).some((r) => r.id === missing.id));
+    assert.deepEqual(await (await remove(missing, missing.mealieRecipeId)).json(), { ok: true, mealie: "missing" });
+    assert.equal(remoteDeletes.length, calls);
+
+    const archive = await get("/api/archive");
+    for (const id of [active.id, localOnly.id, missing.id])
+      assert.ok(!archive.recipes.some((r) => r.id === id));
+    assert.deepEqual(archive.bakes.find((r) => r.id === bake.id), bake);
+    assert.deepEqual(archive.bakeSessions.find((r) => r.id === started.id), started);
+    assert.ok(archive.methods.some((r) => r.id === method.id));
+    assert.equal((await post("/api/bake-sessions", { id: started.id, revision: started.revision, session: started.session })).status, 200);
+  });
 });

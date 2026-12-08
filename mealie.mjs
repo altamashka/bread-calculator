@@ -19,29 +19,88 @@ const ingredientText = (r) =>
       return i.note || i.originalText || i.display || "";
     })
     .map((s) => s.trim().toLowerCase());
-export async function syncMealie(record, persist) {
-  const base = process.env.MEALIE_URL,
-    token = process.env.MEALIE_TOKEN;
-  async function request(path, method = "GET", payload) {
-    const response = await fetch(new URL(path, base), {
-      method,
-      redirect: "error",
-      signal: AbortSignal.timeout(20000),
-      headers: {
-        Authorization: `Bearer ${token}`,
-        ...(payload ? { "Content-Type": "application/json" } : {}),
-      },
-      ...(payload ? { body: JSON.stringify(payload) } : {}),
-    });
-    if (!response.ok) {
-      const error = new MealieError(
-        `Mealie returned HTTP ${response.status}. Your calculator copy is saved.`,
-      );
-      error.upstreamStatus = response.status;
-      throw error;
-    }
-    return response.json();
+async function request(path, method = "GET", payload, timeout = 20000) {
+  const response = await fetch(new URL(path, process.env.MEALIE_URL), {
+    method,
+    redirect: "error",
+    signal: AbortSignal.timeout(timeout),
+    headers: {
+      Authorization: `Bearer ${process.env.MEALIE_TOKEN}`,
+      ...(payload ? { "Content-Type": "application/json" } : {}),
+    },
+    ...(payload ? { body: JSON.stringify(payload) } : {}),
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    const error = new MealieError(
+      `Mealie returned HTTP ${response.status}. Your calculator copy is saved.`,
+    );
+    error.upstreamStatus = response.status;
+    throw error;
   }
+  if (method === "DELETE") {
+    await response.body?.cancel();
+    return;
+  }
+  return response.json();
+}
+
+export const mealieConfigured = () => !!(process.env.MEALIE_URL && process.env.MEALIE_TOKEN);
+
+const recipeIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function linkedRecipe(record, timeout) {
+  const id = record.mealieRecipeId;
+  // Mealie accepts a UUID in this route even when the recipe has been renamed.
+  const path = `/api/recipes/${encodeURIComponent(id)}`;
+  let remote;
+  try {
+    remote = await request(path, "GET", undefined, timeout);
+  } catch (error) {
+    if (error.upstreamStatus === 404) return null;
+    throw error;
+  }
+  if (remote?.id?.toLowerCase() !== id.toLowerCase())
+    throw new MealieError("Mealie did not return the linked recipe.");
+  return remote;
+}
+
+export async function mealieLinkStatus(record) {
+  if (!recipeIdPattern.test(record.mealieRecipeId ?? ""))
+    return record.mealieSlug || record.mealieExportedAt || record.mealiePendingCreate
+      ? "unverified" : "none";
+  if (!mealieConfigured()) return "unavailable";
+  try {
+    return await linkedRecipe(record, 5000) ? "linked" : "missing";
+  } catch {
+    return "unavailable";
+  }
+}
+
+export async function deleteMealieRecipe(record) {
+  if (!recipeIdPattern.test(record.mealieRecipeId ?? ""))
+    throw new InputError("The Mealie link could not be verified. Manage the Mealie recipe there.");
+  try {
+    const remote = await linkedRecipe(record);
+    if (!remote) return "missing";
+    let owner;
+    try {
+      const marker = remote.extras?.breadCalculator;
+      owner = (typeof marker === "string" ? JSON.parse(marker) : marker)?.recipeId;
+    } catch {}
+    if (owner && owner !== record.id)
+      throw new InputError("Mealie links this copy to another Bread Bench recipe. Manage the Mealie recipe there.");
+    await request(`/api/recipes/${encodeURIComponent(record.mealieRecipeId)}`, "DELETE");
+    return "removed";
+  } catch (error) {
+    if (error.upstreamStatus === 404) return "missing";
+    if (error instanceof InputError) throw error;
+    const detail = error.upstreamStatus ? ` (HTTP ${error.upstreamStatus})` : "";
+    throw new MealieError(`Could not confirm deletion in Mealie${detail}. Bread Bench kept its copy. Check Mealie or try again.`);
+  }
+}
+
+export async function syncMealie(record, persist) {
   async function libraryItem(kind, name, aliases = [name], create = { name }) {
     const names = aliases.map((s) => s.toLowerCase());
     async function find() {

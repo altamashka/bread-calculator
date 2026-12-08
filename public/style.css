@@ -65,6 +65,9 @@ button:disabled:hover { background: var(--surface); border-color: var(--control-
 .subtle { background: transparent; border-color: transparent; padding-inline: 8px; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .subtle:hover:not(:disabled) { background: var(--tint); border-color: transparent; color: var(--brand); }
 .subtle:disabled:hover { background: transparent; border-color: transparent; }
+.danger { color: var(--error); border-color: var(--error); }
+.danger:hover:not(:disabled) { background: var(--error-bg); border-color: var(--error); }
+#deleteRecipe { flex: none; }
 .wide { width: 100%; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 
@@ -262,6 +265,10 @@ th:first-child, td:first-child { padding-left: 0; }
 dialog { width: min(560px, calc(100% - 32px)); max-height: 85dvh; overflow-y: auto; border: 3px solid var(--ink); background: var(--surface); color: var(--ink); padding: 28px; }
 dialog::backdrop { background: #0a174ea6; }
 .dialog-actions { display: flex; justify-content: end; gap: 8px; margin-top: 24px; }
+#deleteDialog .dialog-actions { flex-wrap: wrap; }
+#deleteName { overflow-wrap: anywhere; }
+#deleteStatus { margin-bottom: 0; }
+#deleteStatus:empty { display: none; }
 
 /* Baking workspace: two purposeful panels, with the current step first. */
 .bake-heading { display: flex; justify-content: space-between; align-items: center; gap: 24px; margin-bottom: 20px; }

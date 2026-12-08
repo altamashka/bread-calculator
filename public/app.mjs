@@ -37,7 +37,8 @@ let recipe = defaults(),
   ready = false,
   busy = false,
   mealie = false,
-  syncState = null;
+  syncState = null,
+  syncRequest = 0;
 const levainFields = {
   levainStarterParts: "starterParts",
   levainFlourParts: "flourParts",
@@ -93,7 +94,9 @@ function savedState() {
     : busy ? "Saving…"
     : dirty ? "Unsaved changes"
     : !mealie ? "Saved here · Mealie unavailable"
-    : syncState?.unavailable ? "Saved here · sync status unavailable"
+    : syncState?.link === "missing" ? "Saved here · Mealie copy missing"
+    : syncState?.link === "unavailable" ? "Saved here · Mealie status unavailable"
+    : syncState?.link === "unverified" ? "Saved here · Mealie link unverified"
     : syncState?.synced ? "Saved here · Mealie synced"
     : syncState ? "Saved here · Mealie not synced"
     : "Saved here · checking Mealie";
@@ -108,6 +111,8 @@ function savedState() {
   $("saveMealie").disabled = !mealie || busy;
   $("saved").disabled = !ready || busy;
   $("reset").disabled = busy;
+  $("deleteRecipe").hidden = !record;
+  $("deleteRecipe").disabled = !ready || busy;
   $("duplicate").disabled = busy;
   $("logBake").setAttribute("aria-disabled", String(!savedId || dirty));
   $("bakeHint").textContent =
@@ -117,9 +122,11 @@ function savedState() {
     : "/bakes";
   if (mealie)
     $("mealieHint").textContent =
-      record?.mealieSlug || record?.mealieExportedAt
-        ? "Linked to Mealie. Saving updates its ingredients and method."
-        : "First save creates one linked Mealie recipe. Later saves update it.";
+      syncState?.link === "missing"
+        ? "Save here only to keep working, or choose Delete recipe to remove this copy."
+        : record?.mealieSlug || record?.mealieExportedAt
+          ? "Linked to Mealie. Saving updates its ingredients and method."
+          : "First save creates one linked Mealie recipe. Later saves update it.";
 }
 function validateSafe(value) {
   try {
@@ -384,25 +391,32 @@ for (const key of Object.keys(defaults()))
     });
 $("saveMealie").addEventListener("change", () => render());
 async function refreshSync() {
-  const id = savedId;
-  syncState = null;
-  savedState();
-  if (mealie && id) {
-    try {
-      const result = await api(`/api/mealie/status?id=${encodeURIComponent(id)}`);
-      if (savedId === id) syncState = result;
-    } catch { if (savedId === id) syncState = { unavailable: true }; }
+  const id = savedId, request = ++syncRequest;
+  if (!mealie || !id) return;
+  let result;
+  try {
+    result = await api(`/api/mealie/status?id=${encodeURIComponent(id)}`);
+  } catch {
+    result = { link: "unavailable" };
   }
+  if (savedId !== id || request !== syncRequest) return;
+  syncState = result;
+  const option = $("saved").selectedOptions[0];
+  const record = current();
+  if (option?.value === id && record)
+    option.textContent = record.recipe.name + (result.link === "missing" ? " · missing in Mealie" : "");
   savedState();
+}
+function renderSavedOptions() {
+  $("saved").replaceChildren(new Option("Choose a saved recipe…", ""));
+  records
+    .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""))
+    .forEach((r) => $("saved").add(new Option(r.recipe.name, r.id)));
+  $("saved").value = savedId ?? "";
 }
 async function refresh() {
   records = await api("/api/recipes");
-  $("saved").replaceChildren(new Option("Choose a saved recipe…", ""));
-  records
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-    .forEach((r) => $("saved").add(new Option(r.recipe.name, r.id)));
-  $("saved").value = savedId ?? "";
-  if (ready) await refreshSync();
+  renderSavedOptions();
 }
 async function refreshMethods() {
   methods = await api("/api/methods");
@@ -505,11 +519,20 @@ async function save() {
       ? "Saved the previous values. Your latest edits are not saved yet."
       : includeMealie ? "Saved here and in Mealie." : "Saved in this calculator.");
   } catch (e) {
-    await refresh().catch(() => {});
-    status(`${localSaved ? "Saved here. Mealie could not be updated: " : ""}${e.message}`, true);
+    const refreshed = await refresh().then(() => true, () => false);
+    if (refreshed && savedId && !current()) {
+      savedId = null;
+      syncState = null;
+      draftBaseline = null;
+      $("saveMealie").checked = false;
+      status("This recipe was removed from Bread Bench. Your changes are open as a draft.", true);
+    } else {
+      status(`${localSaved && includeMealie ? "Saved here. Mealie could not be updated: " : ""}${e.message}`, true);
+    }
   } finally {
     busy = false;
     render();
+    refreshSync();
   }
 }
 function action(id, fn) {
@@ -530,16 +553,66 @@ for (const id of ["startBake", "quickBake"])
       status("Save this recipe before starting a bake.", true);
     }
   });
-action("reset", () => {
-  if (!guard(dirty)) return;
+function resetRecipe() {
   $("levainUseAt").value = "";
   recipe = { ...defaults(), name: "New bread recipe" };
   draftBaseline = structuredClone(recipe);
   savedId = null;
+  syncState = null;
   $("saveMealie").checked = mealie;
   fill();
   $("saved").value = "";
+}
+action("reset", () => {
+  if (!guard(dirty)) return;
+  resetRecipe();
   status("New recipe.");
+});
+const deleteDialog = $("deleteDialog");
+const confirmDelete = $("confirmDelete");
+const deleteMealie = $("deleteMealie");
+action("deleteRecipe", () => {
+  const record = current();
+  if (!record || busy) return;
+  $("deleteName").textContent = record.recipe.name;
+  $("discardDeleteEdits").hidden = !dirty;
+  $("deleteMealieOption").hidden = !mealie || !record.mealieRecipeId;
+  deleteMealie.checked = false;
+  confirmDelete.textContent = "Delete from Bread Bench";
+  $("deleteStatus").textContent = "";
+  deleteDialog.showModal();
+});
+deleteMealie.addEventListener("change", () => {
+  confirmDelete.textContent = deleteMealie.checked ? "Delete both copies" : "Delete from Bread Bench";
+});
+deleteDialog.addEventListener("cancel", (event) => {
+  if (confirmDelete.disabled) event.preventDefault();
+});
+confirmDelete.addEventListener("click", async () => {
+  const record = current();
+  if (!record || confirmDelete.disabled) return;
+  const query = new URLSearchParams({ updatedAt: record.updatedAt ?? "" });
+  const includeMealie = deleteMealie.checked;
+  if (includeMealie) query.set("mealieId", record.mealieRecipeId);
+  confirmDelete.disabled = $("cancelDelete").disabled = deleteMealie.disabled = true;
+  $("deleteStatus").textContent = "Deleting recipe…";
+  try {
+    const result = await api(`/api/recipes/${encodeURIComponent(record.id)}?${query}`, { method: "DELETE" });
+    records = records.filter((r) => r.id !== record.id);
+    resetRecipe();
+    renderSavedOptions();
+    deleteDialog.close();
+    $("saved").focus();
+    status(result.mealie === "removed" ? "Recipe deleted from Bread Bench and Mealie."
+      : result.mealie === "missing" ? "Recipe deleted from Bread Bench. The linked copy was already missing in Mealie."
+      : result.alreadyDeleted && includeMealie ? "Recipe was already removed from Bread Bench. Check Mealie for its copy."
+      : "Recipe deleted from Bread Bench.");
+  } catch (e) {
+    $("deleteStatus").textContent = e.message;
+  } finally {
+    confirmDelete.disabled = $("cancelDelete").disabled = deleteMealie.disabled = false;
+    if (deleteDialog.open) confirmDelete.focus();
+  }
 });
 action("duplicate", () => {
   validate(recipe);
@@ -566,6 +639,7 @@ $("saved").addEventListener("change", () => {
   $("levainUseAt").value = "";
   recipe = validate(r.recipe);
   savedId = id;
+  syncState = null;
   $("saveMealie").checked = r.mealieEnabled ?? !!r.mealieExportedAt;
   fill();
   status("Recipe opened.");
@@ -686,14 +760,17 @@ Promise.all([refresh(), refreshMethods(), api("/api/config"), refreshBlends()])
     ready = true;
     const explicit = records.find((r) => r.id === requestedId),
       matches = records.filter((r) => same(validateSafe(r.recipe), recipe)),
-      record = explicit ?? (matches.length === 1 ? matches[0] : null);
+      record = requestedId ? explicit : (matches.length === 1 ? matches[0] : null);
     if (record) {
       savedId = record.id;
       if (!formulaLink) recipe = validate(record.recipe);
       $("saved").value = savedId;
       $("saveMealie").checked =
         record.mealieEnabled ?? !!record.mealieExportedAt;
-    } else $("saveMealie").checked = mealie;
+    } else {
+      $("saveMealie").checked = mealie && !requestedId;
+      if (requestedId) status("This saved recipe could not be found.", true);
+    }
     if (
       !formulaLink &&
       restoredDraft &&
@@ -710,7 +787,8 @@ Promise.all([refresh(), refreshMethods(), api("/api/config"), refreshBlends()])
           ? validate(saved.recipe)
           : restoredDraft.recipe;
       draftBaseline = restoredDraft.baseline ?? null;
-      $("saveMealie").checked = restoredDraft.mealieEnabled ?? mealie;
+      $("saveMealie").checked = restoredDraft.savedId && !saved
+        ? false : restoredDraft.mealieEnabled ?? mealie;
       if (restoredDraft.dirty)
         status(
           "Unsaved draft restored in this tab. Save to keep it on the server.",
@@ -718,7 +796,7 @@ Promise.all([refresh(), refreshMethods(), api("/api/config"), refreshBlends()])
     }
     fill();
     $("saved").value = savedId ?? "";
-    await refreshSync();
+    refreshSync();
     if (!mealie)
       $("mealieHint").textContent =
         "Mealie is unavailable. You can still save and edit recipes here.";
@@ -730,7 +808,10 @@ Promise.all([refresh(), refreshMethods(), api("/api/config"), refreshBlends()])
     savedState();
   });
 window.addEventListener("focus", () => {
-  if (ready && !busy) refreshMethods().catch(() => {});
+  if (ready && !busy) {
+    refreshMethods().catch(() => {});
+    if (!deleteDialog.open) refreshSync();
+  }
 });
 
 let printDetails = [];

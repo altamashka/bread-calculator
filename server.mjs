@@ -14,7 +14,14 @@ import { validateMethod, InputError } from "./public/methods-model.mjs";
 import { validateBake } from "./public/bakes-model.mjs";
 import { validateBakeSession } from "./public/bake-mode-model.mjs";
 
-import { syncMealie, MealieError, recipeHash } from "./mealie.mjs";
+import {
+  deleteMealieRecipe,
+  mealieConfigured,
+  mealieLinkStatus,
+  syncMealie,
+  MealieError,
+  recipeHash,
+} from "./mealie.mjs";
 
 const dataDir = process.env.DATA_DIR || "./data";
 const staticDir = fileURLToPath(new URL("./public/", import.meta.url));
@@ -56,16 +63,21 @@ async function body(req) {
     throw Error("A recipe request object is required.");
   return parsed;
 }
+async function readRecord(path) {
+  try {
+    return JSON.parse(await readFile(path, "utf8"));
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    return null;
+  }
+}
 async function listRecords(directory) {
   await mkdir(directory, { recursive: true });
   const names = (await readdir(directory)).filter(
     (n) => n.endsWith(".json") && idPattern.test(n.slice(0, -5)),
   );
-  return Promise.all(
-    names.map(async (n) =>
-      JSON.parse(await readFile(`${directory}/${n}`, "utf8")),
-    ),
-  );
+  const records = await Promise.all(names.map((name) => readRecord(`${directory}/${name}`)));
+  return records.filter((record) => record !== null);
 }
 async function atomicRecord(directory, record) {
   await mkdir(directory, { recursive: true });
@@ -93,7 +105,7 @@ export function createServer() {
       "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
     );
     try {
-      const path = new URL(req.url, "http://localhost").pathname;
+      const { pathname: path, searchParams } = new URL(req.url, "http://localhost");
       if (!["GET", "HEAD"].includes(req.method)) {
         if (req.headers["sec-fetch-site"] === "cross-site")
           return send(403, { error: "Cross-site request refused." });
@@ -107,7 +119,7 @@ export function createServer() {
         return send(200, { ok: true });
       if (path === "/api/config" && req.method === "GET")
         return send(200, {
-          mealie: !!(process.env.MEALIE_URL && process.env.MEALIE_TOKEN),
+          mealie: mealieConfigured(),
         });
       const collections = {
         "/api/blends": { field: "blend", check: validateBlend, directory: `${dataDir}/blends` },
@@ -201,20 +213,39 @@ export function createServer() {
           }
         }
       }
-      if (path === "/api/recipes" && req.method === "GET") {
-        await mkdir(dataDir, { recursive: true });
-        const names = (await readdir(dataDir)).filter(
-          (n) =>
-            idPattern.test(n.replace(/\.json$/, "")) && n.endsWith(".json"),
-        );
-        return send(
-          200,
-          await Promise.all(
-            names.map(async (n) =>
-              JSON.parse(await readFile(`${dataDir}/${n}`, "utf8")),
-            ),
-          ),
-        );
+      if (path === "/api/recipes" && req.method === "GET")
+        return send(200, await listRecords(dataDir));
+      if (path.startsWith("/api/recipes/") && req.method === "DELETE") {
+        const id = path.slice("/api/recipes/".length);
+        if (!idPattern.test(id)) return send(400, { error: "Invalid recipe ID." });
+        if (pending.has(id))
+          return send(409, { error: "This recipe is busy. Wait a moment and try again." });
+        pending.add(id);
+        try {
+          const file = `${dataDir}/${id}.json`;
+          const record = await readRecord(file);
+          if (!record) return send(200, { ok: true, alreadyDeleted: true });
+          const confirmedUpdate = searchParams.get("updatedAt");
+          if (confirmedUpdate !== null && confirmedUpdate !== (record.updatedAt ?? ""))
+            return send(409, { error: "This recipe changed elsewhere. Reload the page before deleting it." });
+          let mealie = null;
+          if (searchParams.has("mealieId")) {
+            if (searchParams.get("mealieId") !== record.mealieRecipeId)
+              return send(409, { error: "The Mealie link changed. Reload the page before deleting it." });
+            if (!mealieConfigured())
+              return send(503, { error: "Mealie is unavailable. Bread Bench kept its copy." });
+            mealie = await deleteMealieRecipe(record);
+          }
+          try {
+            await unlink(file);
+          } catch (error) {
+            if (error.code !== "ENOENT")
+              return send(500, { error: "Bread Bench could not finish deleting its copy. Try again." });
+          }
+          return send(200, { ok: true, mealie });
+        } finally {
+          pending.delete(id);
+        }
       }
       if (path === "/api/recipes" && req.method === "POST") {
         const input = await body(req),
@@ -225,17 +256,15 @@ export function createServer() {
         if (pending.has(id))
           return send(409, {
             error:
-              "This recipe is being sent to Mealie. Please wait before saving.",
+              "This recipe is busy. Wait a moment before saving.",
           });
         pending.add(id);
         try {
-          await mkdir(dataDir, { recursive: true });
-          const record = { id, recipe, updatedAt: new Date().toISOString() },
-            tmp = `${dataDir}/${id}.${randomUUID()}.tmp`;
-          try {
-            const previous = JSON.parse(
-              await readFile(`${dataDir}/${id}.json`, "utf8"),
-            );
+          const previous = input.id == null ? null : await readRecord(`${dataDir}/${id}.json`);
+          if (input.id != null && !previous)
+            return send(404, { error: "This saved recipe could not be found." });
+          const record = { id, recipe, updatedAt: new Date().toISOString() };
+          if (previous) {
             for (const key of [
               "mealieExportedAt",
               "mealieSlug",
@@ -249,41 +278,33 @@ export function createServer() {
             if (previous.mealieExportedAt && !previous.mealieSlug)
               record.mealieLegacyRecipe =
                 previous.mealieLegacyRecipe ?? previous.recipe;
-          } catch (e) {
-            if (e.code !== "ENOENT") throw e;
           }
           if (input.mealieEnabled !== undefined) {
             if (typeof input.mealieEnabled !== "boolean")
               throw new InputError("Choose whether to save in Mealie.");
             record.mealieEnabled = input.mealieEnabled;
           }
-          try {
-            await writeFile(tmp, JSON.stringify(record, null, 2), {
-              mode: 0o600,
-            });
-            await rename(tmp, `${dataDir}/${id}.json`);
-          } finally {
-            await unlink(tmp).catch(() => {});
-          }
+          await atomicRecord(dataDir, record);
           return send(200, record);
         } finally {
           pending.delete(id);
         }
       }
       if (path === "/api/mealie/status" && req.method === "GET") {
-        const id = new URL(req.url, "http://localhost").searchParams.get("id");
+        const id = searchParams.get("id");
         if (!idPattern.test(id ?? "")) return send(400, { error: "Choose a saved recipe." });
-        let record;
-        try { record = JSON.parse(await readFile(`${dataDir}/${id}.json`, "utf8")); }
-        catch (e) { if (e.code === "ENOENT") return send(404, { error: "Recipe not found." }); throw e; }
+        const record = await readRecord(`${dataDir}/${id}.json`);
+        if (!record) return send(404, { error: "Recipe not found." });
+        const link = await mealieLinkStatus(record);
         return send(200, {
-          synced: record.mealieHash === recipeHash(record.recipe),
+          link,
+          synced: link === "linked" && record.mealieHash === recipeHash(record.recipe),
           exportedAt: record.mealieExportedAt ?? null,
           pending: !!record.mealiePendingCreate,
         });
       }
       if (path === "/api/mealie" && req.method === "POST") {
-        if (!process.env.MEALIE_URL || !process.env.MEALIE_TOKEN)
+        if (!mealieConfigured())
           return send(503, {
             error:
               "Mealie needs a server-side URL and API token. JSON export is available now.",
@@ -293,13 +314,12 @@ export function createServer() {
           return send(400, { error: "Save this recipe locally first." });
         if (pending.has(input.id))
           return send(409, {
-            error: "This recipe is already being sent. Please wait.",
+            error: "This recipe is busy. Wait a moment and try again.",
           });
         pending.add(input.id);
         try {
-          const record = JSON.parse(
-            await readFile(`${dataDir}/${input.id}.json`, "utf8"),
-          );
+          const record = await readRecord(`${dataDir}/${input.id}.json`);
+          if (!record) return send(404, { error: "Recipe not found." });
           return send(
             200,
             await syncMealie(record, (r) => atomicRecord(dataDir, r)),

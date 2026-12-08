@@ -293,13 +293,15 @@ function render() {
   $("snapshotNotice").hidden = !!latest && !recipeChanged;
   $("snapshotNotice").textContent = recipeChanged
     ? "The saved recipe has changed. This bake keeps the version you started with."
-    : !latest ? "Using your recovered bake. The latest saved recipe could not be checked." : "";
+    : latest === null ? "The recipe was removed from Bread Bench. This bake keeps its starting formula and method."
+    : !latest ? "The latest saved recipe could not be checked. This bake uses its saved snapshot." : "";
   $("snapshotHint").textContent = recipeChanged
     ? "The saved recipe has changed. This bake keeps the formula and method you started with; start a new bake to use the latest recipe."
     : latest ? `Formula captured ${new Date(session.capturedAt).toLocaleString("en-GB")}.`
-    : "Using the recovered baking snapshot. The latest saved recipe could not be checked.";
+    : "Using this bake’s saved formula and method.";
   renderLayout();
   $("newSession").disabled = !latest;
+  $("editRecipe").hidden = latest === null;
   renderWeighing(); renderMethod();
 }
 function renderLayout() {
@@ -419,7 +421,7 @@ try {
     sessionId = record.id;
     history.replaceState(null, "", `/bake?sessionId=${encodeURIComponent(sessionId)}`);
   }
-  try { latest = (await api("/api/recipes")).find((r) => r.id === recipeId); } catch {}
+  try { latest = (await api("/api/recipes")).find((r) => r.id === recipeId) ?? null; } catch {}
   $("status").textContent = "Progress saved. Resume this bake from the bake log.";
   $("bakeNotes").value = session.notes;
   render(); $("bakeSession").hidden = false;
