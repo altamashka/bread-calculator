@@ -46,7 +46,7 @@ To record an action as it happens, choose **Start action now**, then **Finish ac
 
 Planned rests do not predict readiness. Check the dough before continuing. This page does not send phone alarms.
 
-Each bake keeps its starting formula and method. Portion checks, times, position and notes save to the server; resume from the bake log on any device. Multiple bakes can run for one recipe. **Start a new bake** captures the latest saved recipe separately. Retry failed saves in the workspace; older tab-local sessions can migrate to server storage.
+Each bake keeps its starting formula and method. Portion checks, times, position and notes save to the server; resume from the bake log on any device. Multiple bakes can run for one recipe. **Start a new bake** captures the latest saved recipe separately. Retry failed saves in the workspace; older tab-local sessions can migrate to server storage. **Stop and delete bake…** (in the bake workspace, or **Delete** beside an in-progress bake in the bake log) removes a bake started by mistake, with its progress, times and notes. Bakes that already have a recorded result cannot be discarded this way.
 
 **Record bake result** carries the captured formula, method and action times into the result. Copy bake notes into observations explicitly. Action timestamps stay separate from manually recorded fermentation and step durations. If a bake snapshot is missing, select a recipe explicitly.
 

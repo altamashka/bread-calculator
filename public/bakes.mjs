@@ -306,10 +306,28 @@ async function refreshSessions() {
       ? ` · action finished ${new Date(timing.completedAt).toLocaleString("en-GB")}`
       : timing?.startedAt ? ` · action started ${new Date(timing.startedAt).toLocaleString("en-GB")}` : "";
     detail.textContent = ` · captured ${new Date(session.capturedAt).toLocaleString("en-GB")}${savedLabel} · ${session.weighed.length} ingredients weighed · ${session.completedSteps.length} steps completed${viewedStep ? ` · selected step ${session.stepIndex + 1}: ${viewedStep.title}${timingLabel}` : ""}`;
-    item.append(link, detail); $("sessionList").append(item);
+    const discard = document.createElement("button");
+    discard.type = "button"; discard.className = "danger";
+    discard.textContent = "Delete";
+    discard.setAttribute("aria-label", `Delete in-progress bake of ${session.recipe.name}`);
+    discard.addEventListener("click", () => discardSession(record, session, discard));
+    item.append(link, detail, " ", discard); $("sessionList").append(item);
   }
   $("sessionsStatus").textContent = active.length ? "" : "No bakes in progress.";
   return sessions;
+}
+async function discardSession(record, session, button) {
+  if (!confirm(`Stop and delete the in-progress bake of ${session.recipe.name}? Its progress, times and notes will be removed. This cannot be undone.`)) return;
+  button.disabled = true;
+  try {
+    await api(`/api/bake-sessions/${encodeURIComponent(record.id)}?revision=${encodeURIComponent(record.revision)}`, { method: "DELETE" });
+    try { sessionStorage.removeItem(bakeSessionKey(record.id)); } catch {}
+    sessions = await refreshSessions();
+    $("sessionsStatus").textContent = `Deleted the in-progress bake of ${session.recipe.name}.`;
+  } catch (e) {
+    button.disabled = false;
+    $("sessionsStatus").textContent = `The bake was not deleted: ${e.message}`;
+  }
 }
 function sameTimings(left = [], right = []) {
   const length = Math.max(left.length, right.length);
@@ -744,6 +762,10 @@ clear();
 Promise.all([api("/api/recipes"), api("/api/methods"), refreshLogs(), refreshSessions().catch((e) => { $("sessionsStatus").textContent = `Could not load in-progress bakes: ${e.message}`; return []; })])
   .then(([r, m, , loadedSessions]) => {
     sessions = loadedSessions;
+    if (new URLSearchParams(location.search).get("discarded") === "1") {
+      $("sessionsStatus").textContent = "The bake was stopped and deleted.";
+      history.replaceState(null, "", "/bakes");
+    }
     recipes = r;
     methods = m;
     for (const record of recipes)

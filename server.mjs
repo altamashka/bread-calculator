@@ -144,6 +144,26 @@ export function createServer() {
           bakes: await listRecords(`${dataDir}/bakes`),
           bakeSessions: await listRecords(`${dataDir}/bake-sessions`),
         });
+      if (path.startsWith("/api/bake-sessions/") && req.method === "DELETE") {
+        const id = path.slice("/api/bake-sessions/".length);
+        if (!idPattern.test(id)) return send(400, { error: "Invalid baking session ID." });
+        const lock = `session:${id}`;
+        if (pending.has(lock)) return send(409, { error: "This bake is being saved. Try again." });
+        pending.add(lock);
+        try {
+          const file = `${dataDir}/bake-sessions/${id}.json`;
+          const record = await readRecord(file);
+          if (!record) return send(200, { ok: true, alreadyDeleted: true });
+          if (record.resultId)
+            return send(409, { error: "This bake already has a recorded result, so it cannot be discarded." });
+          const revision = searchParams.get("revision");
+          if (revision !== null && Number(revision) !== record.revision)
+            return send(409, { error: "This bake changed elsewhere. Reload it before deleting." });
+          try { await unlink(file); }
+          catch (error) { if (error.code !== "ENOENT") throw error; }
+          return send(200, { ok: true });
+        } finally { pending.delete(lock); }
+      }
       if (path === "/api/bake-sessions") {
         const directory = `${dataDir}/bake-sessions`;
         if (req.method === "GET") return send(200, await listRecords(directory));

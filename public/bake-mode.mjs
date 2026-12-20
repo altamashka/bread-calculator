@@ -10,7 +10,7 @@ import { restDeadline } from "./bake-timing-model.mjs";
 const params = new URLSearchParams(location.search);
 let recipeId = params.get("recipeId"), sessionId = params.get("sessionId");
 const g = (n) => `${Number(n.toFixed(1)).toLocaleString("en-GB")} g`;
-let session, latest, rows, plan, record, lastAttempt, pending = false, saving = false, saveError = false;
+let session, latest, rows, plan, record, lastAttempt, pending = false, saving = false, saveError = false, discarded = false;
 const wide = matchMedia("(min-width: 900px)");
 wide.addEventListener("change", () => { if (session) renderLayout(); });
 function rememberDraft(acknowledged = false) {
@@ -67,6 +67,7 @@ $("retrySave").addEventListener("click", async () => {
   saveProgress();
 });
 window.addEventListener("beforeunload", (e) => {
+  if (discarded) return;
   if (pending || saving || hasTimeEdits()) { e.preventDefault(); e.returnValue = ""; }
 });
 for (const link of document.querySelectorAll("a")) link.addEventListener("click", async (e) => {
@@ -379,6 +380,24 @@ $("newSession").addEventListener("click", () => {
   if (pending || saving) { $("status").textContent = "Wait for progress to save before starting another bake."; return; }
   if (confirm("Start another bake using the latest saved recipe? This bake will remain in the bake log."))
     location.href = `/bake?recipeId=${encodeURIComponent(recipeId)}&new=1`;
+});
+$("discardSession").addEventListener("click", async () => {
+  if (!record || discarded) return;
+  if (!confirm("Stop and delete this bake? Its progress, times and notes will be removed from the bake log. This cannot be undone.")) return;
+  $("discardSession").disabled = true;
+  try {
+    while (saving) await new Promise((resolve) => setTimeout(resolve, 50));
+    // After a failed save the server may hold a newer revision than this tab
+    // knows, so delete without the stale-revision check: the bake is unwanted.
+    const query = saveError ? "" : `?revision=${encodeURIComponent(record.revision)}`;
+    await api(`/api/bake-sessions/${encodeURIComponent(record.id)}${query}`, { method: "DELETE" });
+    discarded = true; pending = false;
+    try { sessionStorage.removeItem(bakeSessionKey(record.id)); } catch {}
+    location.href = "/bakes?discarded=1";
+  } catch (e) {
+    $("status").textContent = `The bake was not deleted: ${e.message}`;
+    $("discardSession").disabled = false;
+  }
 });
 try {
   if (sessionId) {
