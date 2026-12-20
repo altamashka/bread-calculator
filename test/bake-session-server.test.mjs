@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { defaults } from "../public/math.mjs";
@@ -117,4 +117,46 @@ test("in-progress notes and snapshots survive restart and reject stale writes", 
   assert.deepEqual(oldNoMethod.session.stepTimings, []);
   assert.deepEqual(oldNoMethod.session.weighedAdditions, []);
   assert.deepEqual(oldNoMethod.session.weighed, [0]);
+});
+
+test("an accidentally started bake can be stopped and deleted, but not one with a result", async (t) => {
+  const server = createServer();
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    await rm(process.env.DATA_DIR, { recursive: true, force: true });
+  });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = (path, data) => fetch(base + path, { method: "POST",
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+  const remove = (id, query = "") => fetch(`${base}/api/bake-sessions/${id}${query}`, { method: "DELETE" });
+  const list = async () => (await fetch(base + "/api/bake-sessions")).json();
+  const session = newBakeSession({ id: randomUUID(), recipe: defaults() });
+  const created = await (await post("/api/bake-sessions", { session })).json();
+  const updated = await (await post("/api/bake-sessions", {
+    id: created.id, revision: created.revision, session: { ...session, notes: "Started by mistake" },
+  })).json();
+
+  assert.equal((await remove("not-an-id")).status, 400);
+  assert.equal((await remove(created.id, `?revision=${created.revision}`)).status, 409);
+  assert.ok((await list()).some((r) => r.id === created.id));
+  const deleted = await remove(created.id, `?revision=${updated.revision}`);
+  assert.equal(deleted.status, 200);
+  assert.deepEqual(await deleted.json(), { ok: true });
+  assert.equal((await list()).some((r) => r.id === created.id), false);
+  assert.deepEqual(await (await remove(created.id)).json(), { ok: true, alreadyDeleted: true });
+  // A deleted bake cannot be revived by a stale tab's save.
+  assert.equal((await post("/api/bake-sessions", {
+    id: created.id, revision: updated.revision, session,
+  })).status, 404);
+
+  const finished = await (await post("/api/bake-sessions", { session })).json();
+  const resultId = randomUUID();
+  await mkdir(`${process.env.DATA_DIR}/bakes`, { recursive: true });
+  await writeFile(`${process.env.DATA_DIR}/bakes/${resultId}.json`, JSON.stringify({ id: resultId }));
+  assert.equal((await post("/api/bake-sessions", {
+    id: finished.id, revision: finished.revision, session, resultId,
+  })).status, 200);
+  assert.equal((await remove(finished.id)).status, 409);
+  assert.ok((await list()).some((r) => r.id === finished.id));
 });
